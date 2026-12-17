@@ -1,0 +1,45 @@
+---
+- name: Repair only the project source written by version 0.5.0
+  hosts: k8s
+  gather_facts: true
+  any_errors_fatal: true
+  vars:
+    kubernetes_repository: https://download.opensuse.org/repositories/isv:/kubernetes:/core:/stable:/v1.37/deb/
+  tasks:
+    - name: Require the verified Ubuntu project node identity
+      ansible.builtin.assert:
+        that:
+          - ansible_facts.distribution == 'Ubuntu'
+          - ansible_facts.distribution_version == '24.04'
+          - ansible_facts.hostname == inventory_hostname
+          - node_ip in ansible_facts.all_ipv4_addresses
+          - ansible_host in ansible_facts.all_ipv4_addresses
+
+    - name: Read only the existing project source
+      ansible.builtin.slurp:
+        src: /etc/apt/sources.list.d/rahmati-kubernetes.list
+      register: previous_project_source
+
+    - name: Refuse to overwrite an unrelated source
+      ansible.builtin.assert:
+        that:
+          - kubernetes_repository in (previous_project_source.content | b64decode)
+          - "'signed-by=/etc/apt/keyrings/rahmati-kubernetes.asc' in (previous_project_source.content | b64decode)"
+        fail_msg: Existing source does not match the project repository/key; inspect it before changing it.
+
+    - name: Restore the valid flat-repository APT source line
+      ansible.builtin.template:
+        src: '{{ playbook_dir }}/roles/kubernetes_packages/templates/kubernetes.list.j2'
+        dest: /etc/apt/sources.list.d/rahmati-kubernetes.list
+        owner: root
+        group: root
+        mode: '0644'
+        backup: true
+
+    - name: Verify APT can parse its sources without a network refresh
+      ansible.builtin.command: apt-cache policy kubeadm
+      changed_when: false
+
+    - name: Report repair scope
+      ansible.builtin.debug:
+        msg: Project source repaired. No packages installed or removed; rerun install_kubernetes.yml.

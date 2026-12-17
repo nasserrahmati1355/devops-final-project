@@ -1,0 +1,14 @@
+---
+node_base_packages:
+  - ca-certificates
+  - curl
+  - gpg
+  - jq
+  - iproute2
+  - conntrack
+  - socat
+node_kernel_modules: [overlay, br_netfilter]
+node_sysctls:
+  net.bridge.bridge-nf-call-iptables: '1'
+  net.bridge.bridge-nf-call-ip6tables: '1'
+  net.ipv4.ip_forward: '1'

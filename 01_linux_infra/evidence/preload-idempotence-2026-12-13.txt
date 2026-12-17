@@ -1,0 +1,8 @@
+Student-supplied Ansible recap after successful import of all seven core images.
+Date reflects the conversation context; no assistant SSH session was used.
+
+rahmatik8smaster01 : ok=87 changed=0 unreachable=0 failed=0 skipped=7 rescued=0 ignored=0
+rahmatik8sworker01 : ok=86 changed=0 unreachable=0 failed=0 skipped=7 rescued=0 ignored=0
+
+This verifies core-image staging idempotence before kubeadm init/join.
+It does not establish Kubernetes node readiness or workload connectivity.

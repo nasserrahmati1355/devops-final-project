@@ -1,0 +1,60 @@
+---
+- name: Install pinned Kubernetes tools on fresh project nodes
+  hosts: k8s
+  gather_facts: true
+  any_errors_fatal: true
+  vars:
+    kubernetes_version: v1.37.4
+    kubernetes_deb_version: 1.37.4-1.1
+    kubernetes_repository: https://download.opensuse.org/repositories/isv:/kubernetes:/core:/stable:/v1.37/deb/
+  pre_tasks:
+    - name: Verify fresh project node identity before installation
+      ansible.builtin.include_tasks: tasks/node_preflight.yml
+    - name: Read effective runtime configuration
+      ansible.builtin.command: containerd config dump
+      register: runtime_config
+      changed_when: false
+    - name: Read CRI plugin state
+      ansible.builtin.command: ctr plugins list
+      register: runtime_plugins
+      changed_when: false
+    - name: Require the previously verified runtime configuration
+      ansible.builtin.assert:
+        that:
+          - runtime_config.stdout | containerd_systemd_ready
+          - runtime_plugins.stdout | containerd_cri_ready
+  roles:
+    - kubernetes_packages
+  post_tasks:
+    - name: Obtain the exact image list from the installed kubeadm
+      ansible.builtin.command:
+        argv: [kubeadm, config, images, list, --kubernetes-version, '{{ kubernetes_version }}']
+      register: required_images
+      changed_when: false
+    - name: Require identical image requirements across both nodes
+      ansible.builtin.assert:
+        that:
+          - required_images.stdout_lines == hostvars[groups['control_plane'][0]].required_images.stdout_lines
+    - name: Create a private controller artifact directory
+      ansible.builtin.file:
+        path: '{{ playbook_dir }}/artifacts/kubernetes'
+        state: directory
+        mode: '0700'
+      delegate_to: localhost
+      become: false
+      vars:
+        ansible_python_interpreter: '{{ ansible_playbook_python }}'
+      run_once: true
+    - name: Save the exact kubeadm image requirements on the controller
+      ansible.builtin.copy:
+        dest: '{{ playbook_dir }}/artifacts/kubernetes/required-images.json'
+        content: '{{ {"kubernetes_version": kubernetes_version, "images": required_images.stdout_lines} | to_nice_json }}'
+        mode: '0600'
+      delegate_to: localhost
+      become: false
+      vars:
+        ansible_python_interpreter: '{{ ansible_playbook_python }}'
+      run_once: true
+    - name: Report the installation boundary
+      ansible.builtin.debug:
+        msg: Packages installed and held. kubeadm init/join and CNI have NOT run. Next collect verified images on AlmaLinux, then preload them.

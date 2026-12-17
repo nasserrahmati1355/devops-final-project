@@ -1,0 +1,43 @@
+---
+- name: Preload the verified offline kubeadm image bundle
+  hosts: k8s
+  gather_facts: true
+  any_errors_fatal: true
+  vars:
+    image_manifest: '{{ lookup("ansible.builtin.file", playbook_dir + "/artifacts/kubernetes/images/manifest.json") | from_json }}'
+  pre_tasks:
+    - name: Validate every controller archive before any node image change
+      ansible.builtin.command:
+        argv: ['{{ ansible_playbook_python }}', '{{ playbook_dir }}/collect_kubernetes_images.py', --verify-only]
+      delegate_to: localhost
+      become: false
+      changed_when: false
+      run_once: true
+      vars:
+        ansible_python_interpreter: '{{ ansible_playbook_python }}'
+    - name: Require fresh project nodes
+      ansible.builtin.include_tasks: tasks/node_preflight.yml
+    - name: Validate the local archive manifest against the reviewed requirements
+      ansible.builtin.assert:
+        that:
+          - image_manifest.kubernetes_version == 'v1.37.4'
+          - image_manifest.images | length == 7
+          - image_manifest.images | map(attribute='name') | list | sort == (lookup('ansible.builtin.file', playbook_dir + '/artifacts/kubernetes/required-images.json') | from_json).images | sort
+          - image_manifest.official_commit == (lookup('ansible.builtin.file', playbook_dir + '/files/kubernetes-image-lock.json') | from_json).official_commit
+  tasks:
+    - name: Create a private node image staging directory
+      ansible.builtin.file:
+        path: /var/lib/rahmati-devops/images
+        state: directory
+        owner: root
+        group: root
+        mode: '0700'
+    - name: Import and verify each archive without external registry access
+      ansible.builtin.include_tasks: tasks/preload_image.yml
+      loop: '{{ image_manifest.images }}'
+      loop_control:
+        loop_var: image
+        label: '{{ image.name }}'
+    - name: Report preload boundary
+      ansible.builtin.debug:
+        msg: All seven image archives are imported in containerd namespace k8s.io. kubeadm init/join and CNI are still pending.

@@ -1,0 +1,95 @@
+---
+- name: Confirm the intended Ubuntu node and resources
+  ansible.builtin.assert:
+    that:
+      - ansible_facts.distribution == 'Ubuntu'
+      - ansible_facts.distribution_version == '24.04'
+      - ansible_facts.architecture == 'x86_64'
+      - ansible_facts.hostname == inventory_hostname
+      - node_ip in ansible_facts.all_ipv4_addresses
+      - ansible_host in ansible_facts.all_ipv4_addresses
+      - (node_public_ip | default(ansible_host)) in ansible_facts.all_ipv4_addresses
+      - ansible_facts.processor_vcpus | int >= 2
+      - ansible_facts.memtotal_mb | int >= 1700
+    fail_msg: Node identity/OS/resources differ from the verified project inventory; no preparation allowed.
+
+- name: Check for an existing Kubernetes node
+  ansible.builtin.stat:
+    path: "{{ item }}"
+  loop:
+    - /etc/kubernetes/kubelet.conf
+    - /etc/kubernetes/admin.conf
+    - /var/lib/kubelet/config.yaml
+  register: existing_kubernetes
+
+- name: Refuse to reconfigure an existing cluster node
+  ansible.builtin.assert:
+    that: existing_kubernetes.results | selectattr('stat.exists') | list | length == 0
+    fail_msg: Existing Kubernetes configuration found. This preparation playbook is for fresh project nodes, not cluster upgrades.
+
+- name: Read installed package names
+  ansible.builtin.command:
+    argv: [dpkg-query, -W, '-f=${Package}\n']
+  register: installed_package_names
+  changed_when: false
+
+- name: Reject conflicting runtime packages
+  ansible.builtin.assert:
+    that:
+      - "'containerd.io' not in installed_package_names.stdout_lines"
+      - "'docker-ce' not in installed_package_names.stdout_lines"
+      - "'docker.io' not in installed_package_names.stdout_lines"
+      - "'cri-o' not in installed_package_names.stdout_lines"
+    fail_msg: A different runtime installation exists; do not replace it automatically.
+
+- name: Check private peer SSH transport from this node
+  ansible.builtin.wait_for:
+    host: "{{ peer_ip }}"
+    port: 22
+    state: started
+    connect_timeout: 2
+    timeout: 8
+
+- name: Confirm the temporary API-port test listener is stopped
+  ansible.builtin.wait_for:
+    host: "{{ node_ip }}"
+    port: 6443
+    state: stopped
+    connect_timeout: 1
+    timeout: 3
+    msg: Stop the temporary HTTP test listener on port 6443 before preparing this fresh node.
+
+- name: Check the official Ubuntu package metadata endpoint without installing anything
+  ansible.builtin.uri:
+    url: https://archive.ubuntu.com/ubuntu/dists/noble/Release
+    method: GET
+    return_content: false
+    validate_certs: true
+    timeout: 20
+    status_code: 200
+  register: ubuntu_mirror_check
+
+- name: Read clock synchronization state
+  ansible.builtin.command:
+    argv: [timedatectl, show, --property=NTPSynchronized, --value]
+  register: node_clock
+  changed_when: false
+
+- name: Read available containerd package information without updating APT
+  ansible.builtin.command:
+    argv: [apt-cache, policy, containerd]
+  register: containerd_policy
+  changed_when: false
+
+- name: Report non-secret preflight evidence
+  ansible.builtin.debug:
+    msg:
+      node: "{{ inventory_hostname }}"
+      public_ip: "{{ node_public_ip | default(ansible_host) }}"
+      private_ip: "{{ node_ip }}"
+      cpu: "{{ ansible_facts.processor_vcpus }}"
+      memory_mb: "{{ ansible_facts.memtotal_mb }}"
+      private_peer_tcp22: verified
+      ubuntu_metadata_http: "{{ ubuntu_mirror_check.status }}"
+      ntp_synchronized: "{{ node_clock.stdout | trim }}"
+      containerd_package_policy: "{{ containerd_policy.stdout_lines }}"

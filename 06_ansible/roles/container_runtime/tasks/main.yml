@@ -1,0 +1,58 @@
+---
+- name: Install Ubuntu containerd without replacing other runtime distributions
+  ansible.builtin.apt:
+    name: containerd
+    state: present
+    lock_timeout: 120
+
+- name: Ensure containerd configuration directory exists
+  ansible.builtin.file:
+    path: /etc/containerd
+    state: directory
+    owner: root
+    group: root
+    mode: '0755'
+
+- name: Generate defaults from the installed containerd version
+  ansible.builtin.command:
+    argv: [containerd, config, default]
+  register: containerd_defaults
+  changed_when: false
+
+- name: Validate and write matching-version systemd cgroup configuration
+  ansible.builtin.copy:
+    dest: /etc/containerd/config.toml
+    content: "{{ containerd_defaults.stdout | containerd_systemd_config }}"
+    owner: root
+    group: root
+    mode: '0644'
+    backup: true
+  notify: Restart project containerd
+
+- name: Enable and start containerd
+  ansible.builtin.systemd_service:
+    name: containerd
+    enabled: true
+    state: started
+
+- name: Apply configuration changes before verification
+  ansible.builtin.meta: flush_handlers
+
+- name: Read effective containerd configuration
+  ansible.builtin.command:
+    argv: [containerd, config, dump]
+  register: effective_containerd
+  changed_when: false
+
+- name: Read runtime plugin status
+  ansible.builtin.command:
+    argv: [ctr, plugins, list]
+  register: containerd_plugins
+  changed_when: false
+
+- name: Verify systemd cgroups and healthy CRI plugins
+  ansible.builtin.assert:
+    that:
+      - effective_containerd.stdout | containerd_systemd_ready
+      - containerd_plugins.stdout | containerd_cri_ready
+    fail_msg: containerd cgroup/CRI verification failed; do not initialize Kubernetes yet.

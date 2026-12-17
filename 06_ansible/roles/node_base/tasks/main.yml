@@ -1,0 +1,76 @@
+---
+- name: Install base packages from the existing Ubuntu repositories
+  ansible.builtin.apt:
+    name: "{{ node_base_packages }}"
+    state: present
+    update_cache: true
+    cache_valid_time: 3600
+    lock_timeout: 120
+
+- name: Read active swap devices
+  ansible.builtin.command:
+    argv: [swapon, --show, --noheadings]
+  register: active_swap
+  changed_when: false
+
+- name: Disable currently active swap
+  ansible.builtin.command:
+    argv: [swapoff, --all]
+  when: active_swap.stdout | trim | length > 0
+
+- name: Persist swap disablement for fstab-managed swap
+  ansible.builtin.replace:
+    path: /etc/fstab
+    regexp: '^(?![ \t]*#)([ \t]*\S+[ \t]+\S+[ \t]+swap[ \t]+.*)$'
+    replace: '# Disabled for project kubeadm: \1'
+    backup: true
+
+- name: Persist required kernel modules
+  ansible.builtin.copy:
+    dest: /etc/modules-load.d/rahmati-k8s.conf
+    content: "{{ node_kernel_modules | join('\n') }}\n"
+    owner: root
+    group: root
+    mode: '0644'
+
+- name: Load kernel modules without repeated configuration writes
+  ansible.builtin.command:
+    argv: [modprobe, "{{ item }}"]
+    creates: "/sys/module/{{ item }}"
+  loop: "{{ node_kernel_modules }}"
+
+- name: Persist forwarding and bridge settings
+  ansible.builtin.copy:
+    dest: /etc/sysctl.d/99-rahmati-k8s.conf
+    content: |
+      # Managed by the project's node_base role.
+      {% for key, value in node_sysctls.items() %}
+      {{ key }} = {{ value }}
+      {% endfor %}
+    owner: root
+    group: root
+    mode: '0644'
+
+- name: Read current kernel settings
+  ansible.builtin.command:
+    argv: [sysctl, -n, "{{ item.key }}"]
+  loop: "{{ node_sysctls | dict2items }}"
+  register: current_sysctls
+  changed_when: false
+
+- name: Apply only kernel settings which differ
+  ansible.builtin.command:
+    argv: [sysctl, -w, "{{ item.item.key }}={{ item.item.value }}"]
+  loop: "{{ current_sysctls.results }}"
+  when: (item.stdout | trim) != (item.item.value | string)
+
+- name: Confirm no active swap remains
+  ansible.builtin.command:
+    argv: [swapon, --show, --noheadings]
+  register: remaining_swap
+  changed_when: false
+
+- name: Require swap-free node before proceeding
+  ansible.builtin.assert:
+    that: remaining_swap.stdout | trim | length == 0
+    fail_msg: Swap remains active. Review systemd/zram configuration before kubeadm; no automatic unit removal is performed.

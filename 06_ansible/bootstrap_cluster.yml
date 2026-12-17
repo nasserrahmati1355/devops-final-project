@@ -1,0 +1,172 @@
+---
+- name: Verify and prepare only the two managed project nodes
+  hosts: k8s
+  gather_facts: true
+  any_errors_fatal: true
+  vars_files: [vars/cluster.yml]
+  pre_tasks:
+    - name: Verify the complete CNI bundle on the controller
+      ansible.builtin.command:
+        argv: ['{{ ansible_playbook_python }}', '{{ playbook_dir }}/collect_cluster_assets.py', --verify-only]
+      delegate_to: localhost
+      become: false
+      run_once: true
+      changed_when: false
+      vars:
+        ansible_python_interpreter: '{{ ansible_playbook_python }}'
+  tasks:
+    - ansible.builtin.include_tasks: tasks/cluster_node.yml
+
+- name: Initialize the single private-address control plane
+  hosts: control_plane
+  gather_facts: false
+  any_errors_fatal: true
+  vars_files: [vars/cluster.yml]
+  tasks:
+    - name: Render the fixed kubeadm configuration without join credentials
+      ansible.builtin.template:
+        src: kubeadm-init.yml.j2
+        dest: /etc/kubernetes/rahmati-init.yml
+        owner: root
+        group: root
+        mode: '0600'
+    - name: Validate the configuration with the installed kubeadm
+      ansible.builtin.command: kubeadm config validate --config /etc/kubernetes/rahmati-init.yml
+      changed_when: false
+    - name: Refuse to replay init over partial kubeadm state
+      ansible.builtin.stat:
+        path: /etc/kubernetes/pki/ca.crt
+      register: master_ca_state
+    - name: Require manual inspection after a partial init
+      ansible.builtin.assert:
+        that: cluster_state.results[1].stat.exists or not master_ca_state.stat.exists
+        fail_msg: A CA exists without admin.conf. Do not rerun init/reset automatically; inspect the failed bootstrap.
+    - name: Initialize once using the preloaded images
+      ansible.builtin.command:
+        argv: [kubeadm, init, --config, /etc/kubernetes/rahmati-init.yml, --skip-token-print]
+        creates: /etc/kubernetes/admin.conf
+      no_log: true
+    - name: Wait for an authenticated healthy API
+      ansible.builtin.command: kubectl --kubeconfig=/etc/kubernetes/admin.conf get --raw=/readyz
+      register: api_health
+      changed_when: false
+      retries: 30
+      delay: 5
+      until: api_health.rc == 0 and api_health.stdout | trim == 'ok'
+
+- name: Join the managed worker using a short-lived private-endpoint credential
+  hosts: workers
+  gather_facts: false
+  any_errors_fatal: true
+  vars_files: [vars/cluster.yml]
+  tasks:
+    - name: Join only when kubeadm has not configured this worker
+      when: not cluster_state.results[2].stat.exists
+      block:
+        - name: Create a thirty-minute join token on the control plane
+          ansible.builtin.command: kubeadm token create --ttl 30m --kubeconfig /etc/kubernetes/admin.conf
+          delegate_to: '{{ groups.control_plane[0] }}'
+          register: bootstrap_token
+          no_log: true
+        - name: Compute the control-plane CA public-key pin
+          ansible.builtin.shell: |
+            set -o pipefail
+            openssl x509 -pubkey -in /etc/kubernetes/pki/ca.crt |
+            openssl pkey -pubin -outform DER |
+            openssl dgst -sha256 -r | cut -d ' ' -f 1
+          args:
+            executable: /bin/bash
+          delegate_to: '{{ groups.control_plane[0] }}'
+          register: cluster_ca_hash
+          changed_when: false
+        - name: Validate credential shapes before writing the join config
+          ansible.builtin.assert:
+            that:
+              - bootstrap_token.stdout | trim is match('^[a-z0-9]{6}[.][a-z0-9]{16}$')
+              - cluster_ca_hash.stdout | trim is match('^[a-f0-9]{64}$')
+          no_log: true
+        - name: Write the ephemeral private join configuration
+          ansible.builtin.template:
+            src: kubeadm-join.yml.j2
+            dest: /etc/kubernetes/rahmati-join.yml
+            owner: root
+            group: root
+            mode: '0600'
+          no_log: true
+        - name: Validate the join configuration
+          ansible.builtin.command: kubeadm config validate --config /etc/kubernetes/rahmati-join.yml
+          changed_when: false
+          no_log: true
+        - name: Join once with CA verification and private node address
+          ansible.builtin.command:
+            argv: [kubeadm, join, --config, /etc/kubernetes/rahmati-join.yml]
+            creates: /etc/kubernetes/kubelet.conf
+          no_log: true
+      always:
+        - name: Remove the transient join configuration
+          ansible.builtin.file:
+            path: /etc/kubernetes/rahmati-join.yml
+            state: absent
+          no_log: true
+        - name: Revoke this bootstrap token after the join attempt
+          ansible.builtin.command:
+            argv: [kubeadm, token, delete, '{{ bootstrap_token.stdout.split(".")[0] }}', --kubeconfig, /etc/kubernetes/admin.conf]
+          delegate_to: '{{ groups.control_plane[0] }}'
+          when: bootstrap_token is defined and bootstrap_token.stdout is defined
+          no_log: true
+          failed_when: false
+
+    - name: Remove any stale project join file on an already managed worker
+      ansible.builtin.file:
+        path: /etc/kubernetes/rahmati-join.yml
+        state: absent
+      no_log: true
+
+- name: Deploy the pinned private-interface CNI and verify cluster readiness
+  hosts: control_plane
+  gather_facts: false
+  any_errors_fatal: true
+  vars_files: [vars/cluster.yml]
+  tasks:
+    - name: Copy the reviewed Flannel resources
+      ansible.builtin.copy:
+        src: files/kube-flannel.yml
+        dest: /etc/kubernetes/rahmati-flannel.yml
+        owner: root
+        group: root
+        mode: '0600'
+    - name: Apply the fixed Flannel configuration without online image pulls
+      ansible.builtin.command: kubectl --kubeconfig=/etc/kubernetes/admin.conf apply -f /etc/kubernetes/rahmati-flannel.yml
+      register: applied_flannel
+      changed_when: "' created' in applied_flannel.stdout or ' configured' in applied_flannel.stdout"
+    - name: Wait for both Flannel agents
+      ansible.builtin.command: kubectl --kubeconfig=/etc/kubernetes/admin.conf -n kube-flannel rollout status daemonset/kube-flannel-ds --timeout=240s
+      changed_when: false
+    - name: Wait for Kubernetes nodes to become ready
+      ansible.builtin.command: kubectl --kubeconfig=/etc/kubernetes/admin.conf wait --for=condition=Ready node --all --timeout=240s
+      changed_when: false
+    - name: Wait for cluster DNS
+      ansible.builtin.command: kubectl --kubeconfig=/etc/kubernetes/admin.conf -n kube-system rollout status deployment/coredns --timeout=240s
+      changed_when: false
+    - name: Read the registered nodes
+      ansible.builtin.command: kubectl --kubeconfig=/etc/kubernetes/admin.conf get nodes -o json
+      register: registered_nodes
+      changed_when: false
+    - name: Require exactly the intended two nodes
+      ansible.builtin.assert:
+        that: (registered_nodes.stdout | from_json)["items"] | map(attribute='metadata.name') | list | sort == groups.k8s | sort
+    - name: Require the expected private InternalIP and Kubernetes version
+      ansible.builtin.assert:
+        that:
+          - item.status.addresses | selectattr('type', 'equalto', 'InternalIP') | map(attribute='address') | list == [hostvars[item.metadata.name].node_ip]
+          - item.status.nodeInfo.kubeletVersion == kubernetes_version
+      loop: '{{ (registered_nodes.stdout | from_json)["items"] }}'
+      loop_control:
+        label: '{{ item.metadata.name }}'
+    - name: Read concise cluster evidence
+      ansible.builtin.command: kubectl --kubeconfig=/etc/kubernetes/admin.conf get nodes -o wide
+      register: cluster_evidence
+      changed_when: false
+    - name: Report verified cluster nodes
+      ansible.builtin.debug:
+        var: cluster_evidence.stdout_lines

@@ -1,0 +1,15 @@
+apiVersion: kubeadm.k8s.io/v1beta4
+kind: JoinConfiguration
+discovery:
+  bootstrapToken:
+    apiServerEndpoint: "{{ cluster_endpoint }}"
+    token: "{{ bootstrap_token.stdout | trim }}"
+    caCertHashes:
+      - "sha256:{{ cluster_ca_hash.stdout | trim }}"
+nodeRegistration:
+  name: "{{ inventory_hostname }}"
+  criSocket: unix:///run/containerd/containerd.sock
+  imagePullPolicy: Never
+  kubeletExtraArgs:
+    - name: node-ip
+      value: "{{ node_ip }}"

@@ -1,0 +1,60 @@
+---
+- name: Verify safe archive identity and the locked official digest
+  ansible.builtin.assert:
+    that:
+      - image.archive is match('^[a-z0-9][A-Za-z0-9_.-]*-amd64[.]tar$')
+      - image.sha256 is match('^[a-f0-9]{64}$')
+      - image.digest == (trusted_image_digests | default((lookup('ansible.builtin.file', playbook_dir + '/files/kubernetes-image-lock.json') | from_json).images))[image.name]
+
+- name: Transfer the verified archive over SSH
+  ansible.builtin.copy:
+    src: '{{ image_archive_directory | default(playbook_dir + "/artifacts/kubernetes/images") }}/{{ image.archive }}'
+    dest: '/var/lib/rahmati-devops/images/{{ image.archive }}'
+    owner: root
+    group: root
+    mode: '0600'
+
+- name: Compute the received archive checksum
+  ansible.builtin.stat:
+    path: '/var/lib/rahmati-devops/images/{{ image.archive }}'
+    checksum_algorithm: sha256
+  register: received_archive
+
+- name: Refuse any changed or incomplete archive
+  ansible.builtin.assert:
+    that: received_archive.stat.checksum == image.sha256
+
+- name: Read the previously imported archive receipt
+  ansible.builtin.stat:
+    path: '/var/lib/rahmati-devops/images/{{ image.sha256 }}.imported'
+  register: image_receipt
+
+- name: List containerd Kubernetes image references
+  ansible.builtin.command: ctr --namespace k8s.io images list --quiet
+  register: cached_images
+  changed_when: false
+
+- name: Import the archive into the Kubernetes containerd namespace
+  ansible.builtin.command:
+    argv: [ctr, --namespace, k8s.io, images, import, --local, --platform, linux/amd64, '/var/lib/rahmati-devops/images/{{ image.archive }}']
+  when: not image_receipt.stat.exists or image.name not in cached_images.stdout_lines
+  register: imported_image
+
+- name: Require the canonical Kubernetes image reference after import
+  ansible.builtin.command:
+    argv: [ctr, --namespace, k8s.io, images, check]
+  register: checked_images
+  changed_when: false
+
+- name: Require a complete locally available image
+  ansible.builtin.assert:
+    that: checked_images.stdout | containerd_image_ready(image.name)
+
+- name: Record successful archive import
+  ansible.builtin.copy:
+    dest: '/var/lib/rahmati-devops/images/{{ image.sha256 }}.imported'
+    content: |
+      {{ image.name }} {{ image.digest }}
+    owner: root
+    group: root
+    mode: '0600'

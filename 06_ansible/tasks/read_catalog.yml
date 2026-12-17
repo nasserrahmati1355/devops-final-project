@@ -1,0 +1,141 @@
+---
+- name: Read first catalog page
+  ansible.builtin.uri:
+    url: "{{ ('https://napi.arvancloud.ir/ecc/v1/regions/' ~ arvan_availability_zone ~ '/servers') if catalog_endpoint == 'servers' else (arvan_api_base ~ '/' ~ catalog_endpoint ~ '?page=1&perPage=' ~ arvan_page_size) }}"
+    method: GET
+    headers:
+      Authorization: "apikey {{ lookup('ansible.builtin.env', 'ARVAN_API_KEY') | trim | regex_replace('(?i)^apikey\\s+', '') }}"
+      Accept: application/json
+    return_content: true
+    status_code: [200, 401, 403]
+    follow_redirects: none
+    unredirected_headers: [Authorization]
+    validate_certs: true
+    use_netrc: false
+    timeout: 30
+  register: catalog_first
+  changed_when: false
+  no_log: true
+
+- name: Check catalog authorization
+  ansible.builtin.assert:
+    that: catalog_first.status == 200
+    fail_msg: "GET /{{ catalog_endpoint }} returned HTTP {{ catalog_first.status }}. Check the machine-user key and IAM permissions."
+
+- name: Report response structure without account data
+  ansible.builtin.debug:
+    msg:
+      endpoint: "{{ catalog_endpoint }}"
+      top_level_keys: "{{ catalog_first.json.keys() | list | sort if catalog_first.json is mapping else [] }}"
+      http_status: "{{ catalog_first.status }}"
+      content_type: "{{ catalog_first.content_type | default('unknown') }}"
+      json_type: "{{ catalog_first.json | default(none) | type_debug }}"
+      has_data: "{{ catalog_first.json is mapping and 'data' in catalog_first.json }}"
+      data_type: "{{ catalog_first.json.data | default(none) | type_debug }}"
+
+- name: Validate catalog response
+  ansible.builtin.assert:
+    that:
+      - catalog_first.json is mapping
+      - catalog_first.json.data is defined
+      - catalog_first.json.data is none or (catalog_first.json.data is sequence and catalog_first.json.data is not string and catalog_first.json.data is not mapping)
+      - catalog_first.json.data is not string
+      - catalog_first.json.data is not mapping
+    fail_msg: "Unexpected schema for /{{ catalog_endpoint }}; stop and inspect the API documentation."
+  no_log: true
+
+- name: Calculate pagination
+  ansible.builtin.set_fact:
+    catalog_pagination: "{{ catalog_first.json.get('meta', {}).get('pagination', {}) }}"
+    catalog_items: "{{ [] if catalog_first.json.data is none else catalog_first.json.data }}"
+  no_log: true
+
+- name: Determine number of pages
+  ansible.builtin.set_fact:
+    catalog_page_count: "{{ catalog_pagination.get('lastPage', (((catalog_pagination.get('totalItems', catalog_items | length) | int) / (catalog_pagination.get('perPage', arvan_page_size) | int)) | round(0, 'ceil') | int)) | int }}"
+  no_log: true
+
+- name: Treat the documented unpaginated v1 server list as one response
+  ansible.builtin.set_fact:
+    catalog_page_count: 1
+  when: catalog_endpoint == 'servers'
+
+- name: Reject unbounded or ambiguous pagination
+  ansible.builtin.assert:
+    that:
+      - catalog_page_count | int >= 0
+      - catalog_page_count | int <= 1000
+      - catalog_endpoint == 'servers' or catalog_pagination | length > 0 or catalog_items | length < arvan_page_size | int
+    fail_msg: Pagination cannot be safely established; do not use a partial inventory.
+
+- name: Require the documented unpaginated v1 server envelope
+  ansible.builtin.assert:
+    that:
+      - catalog_first.json.data is sequence
+      - catalog_first.json.data is not string
+      - catalog_first.json.data is not mapping
+      - catalog_pagination | length == 0
+    fail_msg: Unexpected v1 server envelope; do not use this inventory for creation.
+  when: catalog_endpoint == 'servers'
+  no_log: true
+
+- name: Read remaining catalog pages
+  ansible.builtin.uri:
+    url: "{{ arvan_api_base }}/{{ catalog_endpoint }}?page={{ catalog_page }}&perPage={{ catalog_pagination.get('perPage', arvan_page_size) }}"
+    method: GET
+    headers:
+      Authorization: "apikey {{ lookup('ansible.builtin.env', 'ARVAN_API_KEY') | trim | regex_replace('(?i)^apikey\\s+', '') }}"
+      Accept: application/json
+    return_content: true
+    status_code: 200
+    follow_redirects: none
+    unredirected_headers: [Authorization]
+    validate_certs: true
+    use_netrc: false
+    timeout: 30
+  loop: "{{ range(2, (catalog_page_count | int) + 1) | list }}"
+  loop_control:
+    loop_var: catalog_page
+  register: catalog_remaining
+  changed_when: false
+  no_log: true
+
+- name: Validate remaining pages
+  ansible.builtin.assert:
+    that:
+      - catalog_response.json.data is sequence
+      - catalog_response.json.data is not string
+      - catalog_response.json.data is not mapping
+  loop: "{{ catalog_remaining.results }}"
+  loop_control:
+    loop_var: catalog_response
+  no_log: true
+
+- name: Merge remaining pages
+  ansible.builtin.set_fact:
+    catalog_items: "{{ catalog_items + catalog_response.json.data }}"
+  loop: "{{ catalog_remaining.results }}"
+  loop_control:
+    loop_var: catalog_response
+  no_log: true
+
+- name: Check completeness against advertised total
+  ansible.builtin.assert:
+    that:
+      - "'totalItems' not in catalog_pagination or (catalog_items | length) == (catalog_pagination.totalItems | int)"
+    fail_msg: Catalog changed or pagination was incomplete; rerun discovery before selecting resources.
+
+- name: Save catalog without credentials
+  ansible.builtin.copy:
+    dest: "{{ arvan_discovery_dir }}/{{ catalog_endpoint }}.json"
+    content: "{{ {'endpoint': catalog_endpoint, 'region': arvan_region, 'data': catalog_items} | to_nice_json }}\n"
+    mode: '0600'
+  no_log: true
+
+- name: Report catalog count
+  ansible.builtin.debug:
+    msg: "{{ catalog_endpoint }}: {{ catalog_items | length }} records saved locally."
+
+
+
+

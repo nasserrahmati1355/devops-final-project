@@ -1,0 +1,188 @@
+---
+- name: Verify project node identity and private interface
+  ansible.builtin.assert:
+    that:
+      - groups.control_plane | length == 1
+      - groups.workers | length == 1
+      - ansible_facts.distribution == 'Ubuntu'
+      - ansible_facts.distribution_version == '24.04'
+      - ansible_facts.hostname == inventory_hostname
+      - ansible_host in ansible_facts.all_ipv4_addresses
+      - (node_public_ip | default(ansible_host)) in ansible_facts.all_ipv4_addresses
+      - ansible_facts[private_interface].ipv4.address == node_ip
+      - core_requirements.kubernetes_version == kubernetes_version
+      - private_interface == 'eth0'
+      - pod_cidr == '10.244.0.0/16'
+      - service_cidr == '10.96.0.0/12'
+      - cluster_endpoint == hostvars[groups.control_plane[0]].node_ip + ':6443'
+
+- name: Define the intended managed node configuration
+  ansible.builtin.set_fact:
+    intended_cluster_marker:
+      project: rahmati-devops-final-project
+      cluster: '{{ cluster_name }}'
+      endpoint: '{{ cluster_endpoint }}'
+      version: '{{ kubernetes_version }}'
+      pod_cidr: '{{ pod_cidr }}'
+      service_cidr: '{{ service_cidr }}'
+      node_name: '{{ inventory_hostname }}'
+      node_ip: '{{ node_ip }}'
+      admin_public_ip: '{{ node_public_ip | default(ansible_host) }}'
+      private_interface: '{{ private_interface }}'
+      pause_image: '{{ pause_image }}'
+      flannel_manifest_sha256: '{{ flannel_lock.rendered_manifest_sha256 }}'
+
+- name: Check existing managed state and Kubernetes configuration
+  ansible.builtin.stat:
+    path: '{{ item }}'
+  loop:
+    - '{{ cluster_marker }}'
+    - /etc/kubernetes/admin.conf
+    - /etc/kubernetes/kubelet.conf
+  register: cluster_state
+
+- name: Refuse to adopt an unmanaged cluster
+  ansible.builtin.assert:
+    that: cluster_state.results[0].stat.exists or not (cluster_state.results[1].stat.exists or cluster_state.results[2].stat.exists)
+    fail_msg: Existing Kubernetes configuration has no project marker. Do not reset or adopt it automatically.
+
+- name: Read the existing project ownership marker
+  ansible.builtin.slurp:
+    src: '{{ cluster_marker }}'
+  register: saved_cluster_marker
+  when: cluster_state.results[0].stat.exists
+
+- name: Refuse cluster identity or configuration drift
+  ansible.builtin.assert:
+    that: (saved_cluster_marker.content | b64decode | from_json) == intended_cluster_marker
+    fail_msg: Managed cluster settings differ; this bootstrap is not an upgrade or migration workflow.
+  when: cluster_state.results[0].stat.exists
+
+- name: Read the installed kubeadm version
+  ansible.builtin.command: kubeadm version -o short
+  register: node_kubeadm
+  changed_when: false
+
+- name: Verify package version
+  ansible.builtin.assert:
+    that: node_kubeadm.stdout | trim == kubernetes_version
+
+- name: Read this kubeadm version's image requirements
+  ansible.builtin.command:
+    argv: [kubeadm, config, images, list, --kubernetes-version, '{{ kubernetes_version }}']
+  register: current_core_requirements
+  changed_when: false
+
+- name: Require the staged core image list to match installed kubeadm
+  ansible.builtin.assert:
+    that: current_core_requirements.stdout_lines == core_requirements.images
+
+- name: Verify private peer SSH transport
+  ansible.builtin.wait_for:
+    host: '{{ peer_ip }}'
+    port: 22
+    timeout: 10
+    connect_timeout: 2
+
+- name: Read active swap
+  ansible.builtin.command: swapon --show --noheadings
+  register: active_swap
+  changed_when: false
+
+- name: Require swap-free nodes
+  ansible.builtin.assert:
+    that: active_swap.stdout | trim == ''
+
+- name: Verify required host CNI executables exist
+  ansible.builtin.stat:
+    path: '/opt/cni/bin/{{ item }}'
+  loop: [loopback, bridge, portmap]
+  register: cni_binaries
+
+- name: Refuse bootstrap without host CNI prerequisites
+  ansible.builtin.assert:
+    that: cni_binaries.results | selectattr('stat.exists') | list | length == 3
+
+- name: Import the verified Flannel archives before initializing the cluster
+  ansible.builtin.include_tasks: preload_image.yml
+  loop: '{{ flannel_bundle.images }}'
+  loop_control:
+    loop_var: image
+    label: '{{ image.name }}'
+  vars:
+    image_archive_directory: '{{ playbook_dir }}/artifacts/cluster/images'
+    trusted_image_digests: '{{ dict(flannel_lock.images | map(attribute="name") | zip(flannel_lock.images | map(attribute="digest"))) }}'
+
+- name: Check all Kubernetes and CNI image availability
+  ansible.builtin.command: ctr --namespace k8s.io images check
+  register: cluster_image_status
+  changed_when: false
+
+- name: Require all images to be complete locally
+  ansible.builtin.assert:
+    that: cluster_image_status.stdout | containerd_image_ready(item)
+  loop: '{{ core_requirements.images + (flannel_lock.images | map(attribute="name") | list) }}'
+
+- name: Read the existing containerd configuration
+  ansible.builtin.slurp:
+    src: /etc/containerd/config.toml
+  register: containerd_file
+
+- name: Compute the sandbox configuration while preserving other runtime settings
+  ansible.builtin.set_fact:
+    desired_containerd: '{{ containerd_file.content | b64decode | containerd_sandbox_config(pause_image) }}'
+
+- name: Refuse runtime reconfiguration on an already initialized node
+  ansible.builtin.assert:
+    that: (containerd_file.content | b64decode) == desired_containerd
+    fail_msg: Runtime drift on an initialized node requires separate maintenance, not bootstrap.
+  when: cluster_state.results[1].stat.exists or cluster_state.results[2].stat.exists
+
+- name: Configure the already preloaded sandbox image on fresh nodes
+  ansible.builtin.copy:
+    dest: /etc/containerd/config.toml
+    content: '{{ desired_containerd }}'
+    owner: root
+    group: root
+    mode: '0644'
+    backup: true
+  register: sandbox_setting
+
+- name: Restart containerd only if fresh-node sandbox configuration changed
+  ansible.builtin.systemd_service:
+    name: containerd
+    state: restarted
+  when: sandbox_setting.changed
+
+- name: Read the effective runtime settings
+  ansible.builtin.command: containerd config dump
+  register: configured_runtime
+  changed_when: false
+
+- name: Read the runtime plugin health after configuration
+  ansible.builtin.command: ctr plugins list
+  register: configured_plugins
+  changed_when: false
+
+- name: Require healthy CRI, systemd cgroups and the correct sandbox image
+  ansible.builtin.assert:
+    that:
+      - configured_runtime.stdout | containerd_systemd_ready
+      - (configured_runtime.stdout | containerd_sandbox_image) == pause_image
+      - configured_plugins.stdout | containerd_cri_ready
+
+- name: Create the private Kubernetes configuration directory
+  ansible.builtin.file:
+    path: /etc/kubernetes
+    state: directory
+    owner: root
+    group: root
+    mode: '0755'
+
+- name: Record the intended project cluster ownership before bootstrap
+  ansible.builtin.copy:
+    dest: '{{ cluster_marker }}'
+    content: '{{ intended_cluster_marker | to_nice_json }}'
+    owner: root
+    group: root
+    mode: '0600'

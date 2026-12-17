@@ -1,0 +1,12 @@
+---
+cluster_name: rahmati-devops
+kubernetes_version: v1.37.4
+pause_image: registry.k8s.io/pause:3.10.2
+pod_cidr: 10.244.0.0/16
+service_cidr: 10.96.0.0/12
+private_interface: eth0
+cluster_endpoint: 10.20.30.100:6443
+cluster_marker: /etc/kubernetes/rahmati-bootstrap.json
+flannel_lock: '{{ lookup("ansible.builtin.file", playbook_dir + "/files/flannel-lock.json") | from_json }}'
+flannel_bundle: '{{ lookup("ansible.builtin.file", playbook_dir + "/artifacts/cluster/images/manifest.json") | from_json }}'
+core_requirements: '{{ lookup("ansible.builtin.file", playbook_dir + "/artifacts/kubernetes/required-images.json") | from_json }}'

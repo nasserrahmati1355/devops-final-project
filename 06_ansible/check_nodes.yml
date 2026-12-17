@@ -1,0 +1,8 @@
+---
+- name: Read-only project node preflight before host preparation
+  hosts: k8s
+  gather_facts: true
+  any_errors_fatal: true
+  tasks:
+    - name: Inspect the existing project nodes without changing packages or configuration
+      ansible.builtin.include_tasks: tasks/node_preflight.yml

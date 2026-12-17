@@ -1,0 +1,81 @@
+{% for role, target_node in [('master', 'rahmatik8smaster01'), ('worker', 'rahmatik8sworker01')] %}
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: smoke-{{ role }}
+  namespace: devops-smoke
+  labels:
+    app.kubernetes.io/managed-by: rahmati-devops-smoke
+    app: smoke-{{ role }}
+spec:
+  automountServiceAccountToken: false
+  restartPolicy: Never
+  dnsPolicy: ClusterFirst
+  nodeSelector:
+    kubernetes.io/hostname: {{ target_node }}
+  tolerations:
+    - key: node-role.kubernetes.io/control-plane
+      operator: Exists
+      effect: NoSchedule
+  securityContext:
+    runAsNonRoot: true
+    runAsUser: 1000
+    runAsGroup: 1000
+    fsGroup: 1000
+    seccompProfile:
+      type: RuntimeDefault
+  containers:
+    - name: probe
+      image: {{ smoke_probe_image.name }}
+      imagePullPolicy: Never
+      command: [/bin/busybox, sh, -ec]
+      args:
+        - |
+          /bin/busybox mkdir -p /tmp/www
+          printf '%s\n' 'rahmati-smoke-{{ role }}' > /tmp/www/index.html
+          payload_block=0
+          while [ "$payload_block" -lt 512 ]; do
+            printf '%064d' 0
+            payload_block=$((payload_block + 1))
+          done > /tmp/www/payload.txt
+          /bin/busybox cat > /tmp/smoke-http.sh <<'RAHMATI_HTTP'
+{{ smoke_http_handler | indent(10, true) }}
+          RAHMATI_HTTP
+          exec /bin/busybox nc -ll -p 8080 -e /bin/busybox timeout 10 /bin/sh /tmp/smoke-http.sh
+      ports:
+        - containerPort: 8080
+      readinessProbe:
+        httpGet:
+          path: /index.html
+          port: 8080
+        periodSeconds: 2
+        timeoutSeconds: 2
+      resources:
+        requests: {cpu: 10m, memory: 16Mi}
+        limits: {cpu: 100m, memory: 64Mi}
+      securityContext:
+        allowPrivilegeEscalation: false
+        readOnlyRootFilesystem: true
+        capabilities:
+          drop: [ALL]
+      volumeMounts:
+        - {name: scratch, mountPath: /tmp}
+  volumes:
+    - name: scratch
+      emptyDir: {sizeLimit: 1Mi}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: smoke-{{ role }}
+  namespace: devops-smoke
+  labels:
+    app.kubernetes.io/managed-by: rahmati-devops-smoke
+spec:
+  type: ClusterIP
+  selector:
+    app: smoke-{{ role }}
+  ports:
+    - {port: 8080, targetPort: 8080, protocol: TCP}
+{% endfor %}

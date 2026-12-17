@@ -1,0 +1,20 @@
+{
+  "flannel_version": "v0.28.11",
+  "source": "https://raw.githubusercontent.com/flannel-io/flannel/v0.28.11/Documentation/kube-flannel.yml",
+  "upstream_manifest_sha256": "ce933683a1bcb3c128f6530ab35a4938e997dbbedb79aca962add63189330fb3",
+  "rendered_manifest_sha256": "1efd210a9c370d0ad4b3ca0bcc4c48b971214e764d74e71a2e19abe455aacc3c",
+  "images": [
+    {
+      "name": "ghcr.io/flannel-io/flannel-cni-plugin:v1.10.0-flannel1",
+      "digest": "sha256:ec045a03f34228c2f9e357fbe6c3681935c70038c412ef24fc07de9e109d03ce",
+      "mirror": "docker.m.daocloud.io/ghcr.io/flannel-io/flannel-cni-plugin@sha256:ec045a03f34228c2f9e357fbe6c3681935c70038c412ef24fc07de9e109d03ce",
+      "archive": "flannel-io-flannel-cni-plugin-v1.10.0-flannel1-amd64.tar"
+    },
+    {
+      "name": "ghcr.io/flannel-io/flannel:v0.28.11",
+      "digest": "sha256:b1a9ddf5f93425acff2ab79c01cc5660ef15bbb1bd4503d8c31522fc8ef16310",
+      "mirror": "docker.m.daocloud.io/ghcr.io/flannel-io/flannel@sha256:b1a9ddf5f93425acff2ab79c01cc5660ef15bbb1bd4503d8c31522fc8ef16310",
+      "archive": "flannel-io-flannel-v0.28.11-amd64.tar"
+    }
+  ]
+}

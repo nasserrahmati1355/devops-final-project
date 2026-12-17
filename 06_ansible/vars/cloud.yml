@@ -1,0 +1,38 @@
+﻿---
+# API region and availability zone are different identifiers.
+arvan_region: ir-central1
+arvan_availability_zone: ir-thr-ba1
+arvan_api_base: "https://ecc.{{ arvan_region }}.arvanapis.ir/v3"
+arvan_page_size: 100
+arvan_discovery_dir: "{{ playbook_dir }}/artifacts/discovery"
+project_server_names:
+  - rahmatik8smaster01
+  - rahmatik8sworker01
+# Selected from the student-provided authenticated catalog on 2026-12-05; revalidate before creation.
+project_flavor_display_name: Eco-Small4
+project_cpu_cores: 2
+project_ram_gib: 2
+project_disk_gib: 30
+
+project_flavor_id: eco-2-2-0
+project_image_id: bffe688a-190b-41de-b038-dd9fe4f3270c
+project_image_name: Ubuntu-24.04-NOarvanrepo
+# Catalog quote in IRR; excludes additional charges. Revalidate before creation.
+project_compute_price_per_day_irr: 934560
+
+# Provisioning settings; API key remains in the local environment only.
+project_ssh_key_name: devopsfinalproject
+project_ssh_fingerprint: SHA256:vqvUNU6TrtTuw3FeUaOlvm3R6dO+x8H/e3c49BMnVBY
+project_network_name: rahmati-devops-private
+project_private_cidr: 10.20.30.0/24
+project_max_daily_compute_irr: 934560
+admin_allowed_cidrs:
+  - 51.81.168.118/32
+  - 77.237.76.83/32
+  - 91.92.130.250/32
+  - 93.118.140.167/32
+  - 147.135.40.97/32
+# Explicit DHCP allocation pool; excludes subnet network/broadcast addresses.
+project_dhcp_start: 10.20.30.10
+project_dhcp_end: 10.20.30.250
+

@@ -1,0 +1,51 @@
+﻿---
+- name: Read Arvan Cloud catalog without creating resources
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  vars:
+    ansible_python_interpreter: '{{ ansible_playbook_python }}'
+  vars_files:
+    - vars/cloud.yml
+  tasks:
+    - name: Require a locally supplied API key
+      ansible.builtin.assert:
+        that:
+          - lookup('ansible.builtin.env', 'ARVAN_API_KEY') | trim | length > 0
+        fail_msg: Set ARVAN_API_KEY locally before running this playbook.
+      no_log: true
+
+    - name: Validate destination and catalog settings
+      ansible.builtin.assert:
+        that:
+          - arvan_region == 'ir-central1'
+          - arvan_api_base == 'https://ecc.ir-central1.arvanapis.ir/v3'
+          - arvan_availability_zone == 'ir-thr-ba1'
+          - arvan_page_size | int > 0
+        fail_msg: Review destination settings before using a different region.
+
+    - name: Create private local artifact directory
+      ansible.builtin.file:
+        path: "{{ arvan_discovery_dir }}"
+        state: directory
+        mode: '0700'
+
+    - name: Read all catalog pages
+      ansible.builtin.include_tasks: tasks/read_catalog.yml
+      loop:
+        - availability-zones
+        - flavors
+        - images
+        - networks
+        - firewalls
+        - servers
+      loop_control:
+        loop_var: catalog_endpoint
+
+    - name: Explain successful read-only completion
+      ansible.builtin.debug:
+        msg:
+          - "Catalog saved locally in {{ arvan_discovery_dir }}. No cloud resources were modified."
+          - "Review flavors, Ubuntu images, networks and firewalls before preparing a create request."
+          - "Keep artifacts private; they may include IP addresses and unrelated account resources."
+

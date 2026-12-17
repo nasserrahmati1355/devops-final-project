@@ -1,0 +1,99 @@
+---
+- name: Ensure the project APT keyring directory exists
+  ansible.builtin.file:
+    path: /etc/apt/keyrings
+    state: directory
+    owner: root
+    group: root
+    mode: '0755'
+
+- name: Install the reviewed Kubernetes repository signing key
+  ansible.builtin.copy:
+    src: kubernetes-release.asc
+    dest: /etc/apt/keyrings/rahmati-kubernetes.asc
+    owner: root
+    group: root
+    mode: '0644'
+
+- name: Configure only the project Kubernetes package source
+  ansible.builtin.template:
+    src: kubernetes.list.j2
+    dest: /etc/apt/sources.list.d/rahmati-kubernetes.list
+    owner: root
+    group: root
+    mode: '0644'
+  register: kubernetes_source
+
+- name: Read installed Kubernetes package versions
+  ansible.builtin.package_facts:
+    manager: apt
+
+- name: Refuse implicit upgrades or downgrades of Kubernetes packages
+  ansible.builtin.assert:
+    that: item not in ansible_facts.packages or ansible_facts.packages[item][0].version == kubernetes_deb_version
+    fail_msg: Existing Kubernetes package version differs. This workflow does not upgrade or downgrade nodes.
+  loop: [kubeadm, kubelet, kubectl]
+
+- name: Refresh only the signed Kubernetes index when installation is needed
+  ansible.builtin.command:
+    argv:
+      - apt-get
+      - -o
+      - Acquire::http::Timeout=30
+      - -o
+      - Acquire::https::Timeout=30
+      - -o
+      - Acquire::Retries=1
+      - -o
+      - Dir::Etc::sourcelist=/etc/apt/sources.list.d/rahmati-kubernetes.list
+      - -o
+      - Dir::Etc::sourceparts=-
+      - -o
+      - APT::Get::List-Cleanup=0
+      - -o
+      - APT::Update::Error-Mode=any
+      - update
+  when: kubernetes_source.changed or 'kubeadm' not in ansible_facts.packages or 'kubelet' not in ansible_facts.packages or 'kubectl' not in ansible_facts.packages
+  changed_when: false
+
+- name: Install the exact reviewed versions through APT signature verification
+  ansible.builtin.apt:
+    name:
+      - 'kubeadm={{ kubernetes_deb_version }}'
+      - 'kubelet={{ kubernetes_deb_version }}'
+      - 'kubectl={{ kubernetes_deb_version }}'
+    state: present
+    lock_timeout: 120
+    allow_downgrade: false
+    allow_unauthenticated: false
+
+- name: Hold Kubernetes versions against unattended upgrades
+  ansible.builtin.dpkg_selections:
+    name: '{{ item }}'
+    selection: hold
+  loop: [kubeadm, kubelet, kubectl]
+
+- name: Select the verified private address for the later kubelet
+  ansible.builtin.copy:
+    dest: /etc/default/kubelet
+    content: |
+      KUBELET_EXTRA_ARGS=--node-ip={{ node_ip }}
+    owner: root
+    group: root
+    mode: '0644'
+
+- name: Keep kubelet stopped until kubeadm supplies its configuration
+  ansible.builtin.systemd_service:
+    name: kubelet
+    enabled: true
+    state: stopped
+    daemon_reload: true
+
+- name: Verify the installed kubeadm version
+  ansible.builtin.command: kubeadm version -o short
+  register: installed_kubeadm_version
+  changed_when: false
+
+- name: Require the reviewed kubeadm version
+  ansible.builtin.assert:
+    that: installed_kubeadm_version.stdout | trim == kubernetes_version

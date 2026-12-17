@@ -1,0 +1,76 @@
+---
+- name: Plan or create the final project infrastructure on Arvan Cloud
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  vars_files:
+    - vars/cloud.yml
+  vars:
+    ansible_python_interpreter: "{{ ansible_playbook_python }}"
+    infra_mode: plan
+    infra_access_only: false
+    approved_plan_sha256: ''
+    infra_config:
+      availability_zone: "{{ arvan_availability_zone }}"
+      flavor_id: "{{ project_flavor_id }}"
+      image_id: "{{ project_image_id }}"
+      disk_gib: "{{ project_disk_gib }}"
+      ssh_key_name: "{{ project_ssh_key_name }}"
+      ssh_fingerprint: "{{ project_ssh_fingerprint }}"
+      private_cidr: "{{ project_private_cidr }}"
+      dhcp_start: "{{ project_dhcp_start }}"
+      dhcp_end: "{{ project_dhcp_end }}"
+      network_name: "{{ project_network_name }}"
+      server_names: "{{ project_server_names }}"
+      admin_allowed_cidrs: "{{ admin_allowed_cidrs }}"
+      max_daily_compute_irr: "{{ project_max_daily_compute_irr }}"
+  tasks:
+    - name: Reject unsupported execution modes
+      ansible.builtin.assert:
+        that: infra_mode in ['plan', 'apply']
+
+    - name: Create private local infrastructure artifact directory
+      ansible.builtin.file:
+        path: "{{ playbook_dir }}/artifacts/infrastructure"
+        state: directory
+        mode: '0700'
+
+    - name: Inspect or provision only the project resources
+      arvan_infra:
+        api_key: "{{ lookup('ansible.builtin.env', 'ARVAN_API_KEY') }}"
+        config: "{{ infra_config }}"
+        mode: "{{ infra_mode }}"
+        access_only: "{{ infra_access_only | bool }}"
+        approved_plan_sha256: "{{ approved_plan_sha256 }}"
+        state_dir: "{{ playbook_dir }}/artifacts/infrastructure/state"
+      register: infrastructure
+
+    - name: Save reviewed plan locally
+      ansible.builtin.copy:
+        dest: "{{ playbook_dir }}/artifacts/infrastructure/plan.json"
+        content: "{{ {'plan': infrastructure.plan, 'plan_sha256': infrastructure.plan_sha256, 'pending_requests': infrastructure.pending_requests} | to_nice_json }}\n"
+        mode: '0600'
+      when: infra_mode == 'plan' or ansible_check_mode
+
+    - name: Display the plan and its review hash
+      ansible.builtin.debug:
+        msg:
+          plan: "{{ infrastructure.plan }}"
+          plan_sha256: "{{ infrastructure.plan_sha256 }}"
+          pending_requests: "{{ infrastructure.pending_requests }}"
+          next_step: "{{ 'Review the existing-resource IDs and exact admin rule_additions before apply-access.' if infra_access_only | bool else 'Review the price, IP allowlist, subnet, SSH fingerprint and operations before apply.' }}"
+      when: infra_mode == 'plan' or ansible_check_mode
+
+    - name: Save sanitized resource inventory
+      ansible.builtin.copy:
+        dest: "{{ playbook_dir }}/artifacts/infrastructure/resources.json"
+        content: "{{ {'servers': infrastructure.servers, 'network_id': infrastructure.network_id} | to_nice_json }}\n"
+        mode: '0600'
+      when: infra_mode == 'apply' and not ansible_check_mode
+
+    - name: Display verified cloud resources
+      ansible.builtin.debug:
+        msg:
+          servers: "{{ infrastructure.servers }}"
+          message: "{{ infrastructure.message }}"
+      when: infra_mode == 'apply' and not ansible_check_mode

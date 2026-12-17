@@ -1,0 +1,191 @@
+---
+- name: Reuse the existing verified Flannel image for offline diagnostic pods
+  hosts: k8s
+  gather_facts: true
+  any_errors_fatal: true
+  vars_files: [vars/cluster.yml]
+  pre_tasks:
+    - name: Verify the existing local CNI bundle without downloading content
+      ansible.builtin.command:
+        argv: ['{{ ansible_playbook_python }}', '{{ playbook_dir }}/collect_cluster_assets.py', --verify-only]
+      delegate_to: localhost
+      become: false
+      run_once: true
+      changed_when: false
+      vars:
+        ansible_python_interpreter: '{{ ansible_playbook_python }}'
+  tasks:
+    - name: Verify node and public/private identities
+      ansible.builtin.assert:
+        that:
+          - ansible_facts.hostname == inventory_hostname
+          - ansible_facts.distribution == 'Ubuntu'
+          - ansible_facts.distribution_version == '24.04'
+          - node_ip in ansible_facts.all_ipv4_addresses
+          - node_public_ip in ansible_facts.all_ipv4_addresses
+    - name: Read the existing cluster ownership marker
+      ansible.builtin.slurp:
+        src: '{{ cluster_marker }}'
+      register: owned_cluster
+    - name: Require the expected bootstrapped cluster before importing test content
+      ansible.builtin.assert:
+        that:
+          - (owned_cluster.content | b64decode | from_json).project == 'rahmati-devops-final-project'
+          - (owned_cluster.content | b64decode | from_json).node_name == inventory_hostname
+          - (owned_cluster.content | b64decode | from_json).endpoint == cluster_endpoint
+          - (owned_cluster.content | b64decode | from_json).version == kubernetes_version
+    - name: Reuse or restore the previously staged Flannel image with checksum validation
+      ansible.builtin.include_tasks: tasks/preload_image.yml
+      loop: '{{ flannel_bundle.images | selectattr("name", "equalto", "ghcr.io/flannel-io/flannel:v0.28.11") | list }}'
+      loop_control: {loop_var: image, label: '{{ image.name }}'}
+      vars:
+        image_archive_directory: '{{ playbook_dir }}/artifacts/cluster/images'
+        trusted_image_digests: '{{ dict(flannel_lock.images | map(attribute="name") | zip(flannel_lock.images | map(attribute="digest"))) }}'
+    - name: Check the actual probe tools on each node using a short-lived container
+      ansible.builtin.command:
+        argv: [ctr, --namespace, k8s.io, run, --rm, --net-host, 'ghcr.io/flannel-io/flannel:v0.28.11', rahmati-smoke-capabilities, /bin/busybox, --list]
+      register: smoke_tools
+      changed_when: false
+    - name: Require the available applets before creating any probe pods
+      ansible.builtin.assert:
+        that: "['nc', 'nslookup', 'sh', 'timeout', 'wc', 'wget', 'cat', 'mkdir'] | difference(smoke_tools.stdout_lines) | length == 0"
+
+- name: Test overlay pod traffic, cluster DNS and service routing
+  hosts: control_plane
+  gather_facts: true
+  any_errors_fatal: true
+  vars_files: [vars/cluster.yml]
+  vars:
+    smoke_probe_image: '{{ flannel_lock.images | selectattr("name", "equalto", "ghcr.io/flannel-io/flannel:v0.28.11") | first }}'
+    smoke_http_handler: '{{ lookup("ansible.builtin.file", playbook_dir + "/files/smoke-http.sh") }}'
+    kubectl_base: [kubectl, --kubeconfig=/etc/kubernetes/admin.conf, --request-timeout=200s]
+    smoke_objects: [pod/smoke-master, pod/smoke-worker, service/smoke-master, service/smoke-worker]
+    payload_probe_script: |
+      payload_result=$(/bin/busybox wget -T 8 -qO- "$1")
+      payload_bytes=$(printf '%s' "$payload_result" | /bin/busybox wc -c)
+      [ "$payload_bytes" -eq 32768 ]
+      printf 'payload-bytes=%s\n' "$((payload_bytes))"
+  tasks:
+    - name: Read registered nodes
+      ansible.builtin.command:
+        argv: '{{ kubectl_base + ["get", "nodes", "-o", "json"] }}'
+      register: smoke_nodes
+      changed_when: false
+    - name: Validate and record the exact ready cluster node identities
+      ansible.builtin.set_fact:
+        smoke_node_evidence: '{{ smoke_nodes.stdout | from_json | smoke_cluster_nodes(dict(groups.k8s | zip(groups.k8s | map("extract", hostvars, "node_ip")))) }}'
+    - name: Read the reserved probe namespace if it exists
+      ansible.builtin.command:
+        argv: '{{ kubectl_base + ["get", "namespace", "devops-smoke", "--ignore-not-found=true", "-o", "json"] }}'
+      register: smoke_namespace
+      changed_when: false
+    - name: Refuse an unrelated namespace with the same name
+      ansible.builtin.assert:
+        that: (smoke_namespace.stdout | trim == '') or ((smoke_namespace.stdout | from_json).metadata.labels | default({})).get('app.kubernetes.io/managed-by', '') == 'rahmati-devops-smoke'
+    - name: Render the owned namespace
+      ansible.builtin.template:
+        src: smoke-namespace.yml.j2
+        dest: /etc/kubernetes/rahmati-smoke-namespace.yml
+        mode: '0600'
+    - name: Create the reserved namespace only when absent
+      ansible.builtin.command:
+        argv: '{{ kubectl_base + ["create", "-f", "/etc/kubernetes/rahmati-smoke-namespace.yml"] }}'
+      when: smoke_namespace.stdout | trim == ''
+    - name: Read any pre-existing objects with the four reserved names
+      ansible.builtin.command:
+        argv: '{{ kubectl_base + ["get", "-n", "devops-smoke"] + smoke_objects + ["--ignore-not-found=true", "-o", "json"] }}'
+      register: prior_smoke_objects
+      changed_when: false
+    - name: Normalize absent probe resources to an empty list
+      ansible.builtin.set_fact:
+        prior_smoke_inventory: '{{ (prior_smoke_objects.stdout | from_json) if (prior_smoke_objects.stdout | trim | length > 0) else {"items": []} }}'
+    - name: Refuse to overwrite or delete foreign objects
+      ansible.builtin.assert:
+        that: prior_smoke_inventory | smoke_owned_objects
+    - name: Remove only old owned probe pods so the test starts fresh
+      ansible.builtin.command:
+        argv: '{{ kubectl_base + ["delete", "-n", "devops-smoke", "pod/smoke-master", "pod/smoke-worker", "--ignore-not-found=true", "--wait=true", "--timeout=60s"] }}'
+      when: prior_smoke_inventory["items"] | selectattr('kind', 'equalto', 'Pod') | list | length > 0
+    - name: Render the two-node probe pods and internal services
+      ansible.builtin.template:
+        src: smoke-probes.yml.j2
+        dest: /etc/kubernetes/rahmati-smoke-probes.yml
+        mode: '0600'
+    - name: Create or update only the four owned probe objects
+      ansible.builtin.command:
+        argv: '{{ kubectl_base + ["apply", "-f", "/etc/kubernetes/rahmati-smoke-probes.yml"] }}'
+      register: probe_apply
+      changed_when: "' created' in probe_apply.stdout or ' configured' in probe_apply.stdout"
+    - name: Wait for HTTP-ready pods on both nodes
+      ansible.builtin.command:
+        argv: '{{ kubectl_base + ["wait", "-n", "devops-smoke", "pod/smoke-master", "pod/smoke-worker", "--for=condition=Ready", "--timeout=180s"] }}'
+      changed_when: false
+    - name: Read actual probe pod placement and overlay addresses
+      ansible.builtin.command:
+        argv: '{{ kubectl_base + ["get", "-n", "devops-smoke", "pod/smoke-master", "pod/smoke-worker", "-o", "json"] }}'
+      register: smoke_pods
+      changed_when: false
+    - name: Require two distinct overlay pods and compute cross-node HTTP checks
+      ansible.builtin.set_fact:
+        smoke_endpoints: '{{ smoke_pods.stdout | from_json | smoke_pod_endpoints }}'
+        smoke_http_plan: '{{ smoke_pods.stdout | from_json | smoke_http_cases }}'
+    - name: Read the Kubernetes API Service ClusterIP
+      ansible.builtin.command:
+        argv: '{{ kubectl_base + ["get", "service", "kubernetes", "-n", "default", "-o", "json"] }}'
+      register: kubernetes_service
+      changed_when: false
+    - name: Resolve the Kubernetes service name from each overlay pod
+      ansible.builtin.command:
+        argv: '{{ kubectl_base + ["exec", "-n", "devops-smoke", item, "--", "/bin/busybox", "timeout", "10", "/bin/busybox", "nslookup", "kubernetes.default.svc.cluster.local."] }}'
+      loop: [smoke-master, smoke-worker]
+      register: smoke_dns
+      changed_when: false
+    - name: Require DNS answers to include the actual Kubernetes Service IP
+      ansible.builtin.assert:
+        that: (kubernetes_service.stdout | from_json).spec.clusterIP in item.stdout.split()
+      loop: '{{ smoke_dns.results }}'
+      loop_control: {label: '{{ item.item }}'}
+    - name: Check cross-node direct HTTP and DNS-based Service HTTP
+      ansible.builtin.command:
+        argv: '{{ kubectl_base + ["exec", "-n", "devops-smoke", item.source, "--", "/bin/busybox", "wget", "-T", "8", "-qO-", item.url] }}'
+      loop: '{{ smoke_http_plan }}'
+      loop_control: {label: '{{ item.source }} -> {{ item.target }} via {{ item.route }}'}
+      register: smoke_http
+      changed_when: false
+      retries: 5
+      delay: 2
+      until: smoke_http.rc == 0 and smoke_http.stdout | trim == item.expected
+    - name: Test 32KiB HTTP payloads across both overlay directions
+      ansible.builtin.command:
+        argv: '{{ kubectl_base + ["exec", "-n", "devops-smoke", item.source, "--", "/bin/busybox", "sh", "-ec", payload_probe_script, "--", item.url | replace("index.html", "payload.txt")] }}'
+      loop: '{{ smoke_http_plan | selectattr("route", "equalto", "pod-to-pod") | list }}'
+      loop_control: {label: '{{ item.source }} -> {{ item.target }}'}
+      register: smoke_payload
+      changed_when: false
+    - name: Require both payload transfers to report the full size
+      ansible.builtin.assert:
+        that: item.stdout | trim == 'payload-bytes=32768'
+      loop: '{{ smoke_payload.results }}'
+      loop_control: {label: '{{ item.item.source }}'}
+    - name: Remove only the four owned test pods and services after all checks pass
+      ansible.builtin.command:
+        argv: '{{ kubectl_base + ["delete", "-n", "devops-smoke"] + smoke_objects + ["--ignore-not-found=true", "--wait=true", "--timeout=60s"] }}'
+    - name: Create a private local evidence directory
+      ansible.builtin.file:
+        path: '{{ playbook_dir }}/artifacts/smoke'
+        state: directory
+        mode: '0700'
+      delegate_to: localhost
+      become: false
+      vars: {ansible_python_interpreter: '{{ ansible_playbook_python }}'}
+    - name: Save non-secret network test evidence on AlmaLinux
+      ansible.builtin.copy:
+        dest: '{{ playbook_dir }}/artifacts/smoke/network-check.json'
+        content: '{{ {"timestamp_utc": hostvars[inventory_hostname].ansible_facts.date_time.iso8601, "nodes": smoke_node_evidence, "pod_ips": smoke_endpoints, "dns": smoke_dns.results | map(attribute="stdout") | list, "http": smoke_http_plan, "http_results": smoke_http.results | map(attribute="stdout") | list, "payload_results": smoke_payload.results | map(attribute="stdout") | list, "test_resources_removed": true} | to_nice_json }}'
+        mode: '0600'
+      delegate_to: localhost
+      become: false
+      vars: {ansible_python_interpreter: '{{ ansible_playbook_python }}'}
+    - name: Report verified network behavior
+      ansible.builtin.debug:
+        msg: Both directions of overlay HTTP, cluster DNS and Service routing passed; 32KiB payloads passed. Probe pods/services removed; owned namespace retained. Evidence saved in artifacts/smoke/network-check.json.

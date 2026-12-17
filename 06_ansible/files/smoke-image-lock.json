@@ -1,0 +1,11 @@
+{
+  "source": "https://hub.docker.com/_/busybox",
+  "images": [
+    {
+      "name": "docker.io/library/busybox:1.37.0-glibc",
+      "digest": "sha256:555de78fa64c3a15fd442992286d06d568b3a7d704fb8c9bf628b435d529d2a2",
+      "mirror": "docker.m.daocloud.io/library/busybox@sha256:555de78fa64c3a15fd442992286d06d568b3a7d704fb8c9bf628b435d529d2a2",
+      "archive": "busybox-1.37.0-glibc-amd64.tar"
+    }
+  ]
+}

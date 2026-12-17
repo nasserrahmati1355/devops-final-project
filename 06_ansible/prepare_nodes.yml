@@ -1,0 +1,15 @@
+---
+- name: Prepare fresh Ubuntu nodes for a later kubeadm installation
+  hosts: k8s
+  gather_facts: true
+  any_errors_fatal: true
+  pre_tasks:
+    - name: Recheck identity and prerequisites before any host change
+      ansible.builtin.include_tasks: tasks/node_preflight.yml
+  roles:
+    - node_base
+    - container_runtime
+  post_tasks:
+    - name: Report preparation scope
+      ansible.builtin.debug:
+        msg: Base prerequisites and systemd-cgroup containerd are configured. Kubernetes packages, kubeadm init/join and CNI are not installed by this playbook.
