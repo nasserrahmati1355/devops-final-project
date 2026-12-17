@@ -1,0 +1,10 @@
+.git
+.env
+.env.*
+!.env.example
+artifacts
+__pycache__
+*.pyc
+.venv
+*.tar
+*.zip
