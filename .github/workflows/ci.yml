@@ -1,0 +1,61 @@
+name: Task API CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: task-api-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: API and Docker tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build and verify the offline application
+        run: bash 10_cicd_gitops/ci.sh test
+      - name: Record local verification evidence
+        run: |
+          python3 - <<'PY'
+          import json, os
+          from pathlib import Path
+          result=json.loads(Path('04_application/artifacts/local-check.json').read_text())
+          with open(os.environ['GITHUB_STEP_SUMMARY'],'a') as summary:
+              summary.write('### Verified application image\n\n')
+              summary.write('Image ID: `'+result['image_id']+'`\n\n')
+              for check in result['checks']:
+                  summary.write('- Passed: '+check+'\n')
+          PY
+
+  publish:
+    name: Publish GHCR image
+    needs: test
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'nasserrahmati1355/devops-final-project'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Check out tested source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build and publish the commit-specific image
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: bash 10_cicd_gitops/ci.sh publish

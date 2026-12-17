@@ -1,0 +1,8 @@
+{
+  "status": "official metadata verified; student completed Docker pull on AlmaLinux",
+  "checked_date": "2026-12-17",
+  "image": "docker.io/library/python:3.12-slim",
+  "registry_manifest_url": "https://registry-1.docker.io/v2/library/python/manifests/3.12-slim",
+  "index_digest": "sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016",
+  "linux_amd64_digest": "sha256:4a68d3169325c47e1bafbb86425220f03fbdff6f079a419e8d39407183288217"
+}
