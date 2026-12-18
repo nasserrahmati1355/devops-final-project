@@ -1,0 +1,7 @@
+apiVersion: v2
+name: rahmati-ingress
+description: Single Worker HTTPS ingress for the Rahmati DevOps final project
+type: application
+version: 0.11.1
+appVersion: "3.8.2"
+kubeVersion: ">=1.34.0-0 <1.38.0-0"

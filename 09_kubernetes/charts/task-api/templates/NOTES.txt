@@ -1,0 +1,5 @@
+Task API {{ .Chart.AppVersion }} runs in {{ .Release.Namespace }}.
+Internal Service: http://task-api.{{ .Release.Namespace }}.svc.cluster.local:8080
+The API key is referenced from an existing Kubernetes Secret; it is not a Helm value.
+One replica uses memory storage. Restart, upgrade and rollback discard all tasks.
+Ingress is {{ ternary "enabled (requires an existing controller and TLS Secret)" "disabled" .Values.ingress.enabled }}.

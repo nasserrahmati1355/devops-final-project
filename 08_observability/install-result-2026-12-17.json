@@ -1,0 +1,19 @@
+{
+  "source": "student-provided local-pull recovery and monitoring install output",
+  "timestamp_utc": "2026-12-17T20:03:54.357524+00:00",
+  "grafana_url": "https://95.38.177.1/grafana/",
+  "application_targets": {"dev": "up", "prod": "up"},
+  "dashboard_uid": "rahmati-task-api",
+  "datasource": "healthy",
+  "grafana_database": "ok",
+  "rules_loaded": ["TaskApiDown", "TaskBacklogHigh"],
+  "grafana_https": "passed",
+  "anonymous_api_access": "rejected",
+  "application_https": "passed",
+  "certificate_sha256": "e99edd8e8232bb6fc580eda391534d4a504c694877bb009c7376db546877590d",
+  "alert_exercise": "not yet run",
+  "recaps": {
+    "rahmatik8smaster01": {"ok": 13, "changed": 8, "unreachable": 0, "failed": 0, "skipped": 1},
+    "rahmatik8sworker01": {"ok": 9, "changed": 2, "unreachable": 0, "failed": 0, "skipped": 1}
+  }
+}

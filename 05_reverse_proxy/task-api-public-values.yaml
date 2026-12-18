@@ -1,0 +1,5 @@
+ingress:
+  enabled: true
+  className: rahmati-traefik
+  host: ""
+  tlsSecret: rahmati-task-api-tls

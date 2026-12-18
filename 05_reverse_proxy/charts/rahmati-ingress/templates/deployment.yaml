@@ -1,0 +1,86 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: rahmati-ingress
+  labels:
+    {{- include "rahmati-ingress.labels" . | nindent 4 }}
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: rahmati-ingress
+  template:
+    metadata:
+      labels:
+        {{- include "rahmati-ingress.labels" . | nindent 8 }}
+      annotations:
+        checksum/config: {{ include (print $.Template.BasePath "/configmap.yaml") . | sha256sum }}
+    spec:
+      serviceAccountName: rahmati-ingress
+      nodeSelector:
+        kubernetes.io/hostname: {{ .Values.workerHostname }}
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        fsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: traefik
+          image: {{ .Values.image | quote }}
+          imagePullPolicy: IfNotPresent
+          args:
+            - --global.checknewversion=false
+            - --global.sendanonymoususage=false
+            - --api.dashboard=false
+            - --api.insecure=false
+            - --entrypoints.web.address=:8000
+            - --entrypoints.web.http.redirections.entrypoint.to=:443
+            - --entrypoints.web.http.redirections.entrypoint.scheme=https
+            - --entrypoints.web.http.redirections.entrypoint.permanent=true
+            - --entrypoints.websecure.address=:8443
+            - --entrypoints.websecure.http.tls=true
+            - --entrypoints.ping.address=:8082
+            - --ping=true
+            - --ping.entrypoint=ping
+            - --providers.file.filename=/etc/traefik/dynamic.yaml
+            - --providers.kubernetesingress=true
+            - --providers.kubernetesingress.namespaces=rahmati-app-prod
+            - --providers.kubernetesingress.ingressclass=rahmati-traefik
+            - --providers.kubernetesingress.ingressendpoint.ip={{ .Values.publicIPv4 }}
+          ports:
+            - {name: web, containerPort: 8000, hostPort: 80, protocol: TCP}
+            - {name: websecure, containerPort: 8443, hostPort: 443, protocol: TCP}
+            - {name: ping, containerPort: 8082, protocol: TCP}
+          readinessProbe:
+            httpGet: {path: /ping, port: ping}
+            periodSeconds: 5
+          livenessProbe:
+            httpGet: {path: /ping, port: ping}
+            initialDelaySeconds: 10
+            periodSeconds: 10
+          resources:
+            requests: {cpu: 50m, memory: 64Mi}
+            limits: {cpu: 500m, memory: 192Mi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          volumeMounts:
+            - {name: configuration, mountPath: /etc/traefik, readOnly: true}
+            - {name: certificate, mountPath: /certs, readOnly: true}
+            - {name: temporary, mountPath: /tmp}
+      volumes:
+        - name: configuration
+          configMap:
+            name: rahmati-ingress
+        - name: certificate
+          secret:
+            secretName: {{ .Values.tlsSecretName }}
+            defaultMode: 0440
+        - name: temporary
+          emptyDir: {medium: Memory, sizeLimit: 16Mi}

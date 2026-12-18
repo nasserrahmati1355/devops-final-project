@@ -206,3 +206,254 @@ push job needs passing tests before GHCR publication with GITHUB_TOKEN. The
 CLI archive SHA256 was verified against official GitHub release metadata.
 Actual login, repository visibility/creation, PR, green remote CI and registry
 publication are still pending. No GitHub remote write has been executed.
+
+## 2026-12-17 - Real repository, merged PR and publication
+
+Student authenticated as nasserrahmati1355 and created a public repository.
+PR #1 was merged at 136481a697527394bd5f969fdc5a47e37407bc24 after its tests passed.
+Main workflow 50032563449 passed both test and publish jobs. The published
+image digest is sha256:6540caf9ee9b678ff4adff0466b1dcfdbe0a2912a44206d038cb7ad76c46e6e5.
+Anonymous manifest/config retrieval and hashes were independently checked.
+Student fast-forwarded local main and completely pulled that digest on AlmaLinux,
+then supplied a completed node/containerd pull. Helm was absent on AlmaLinux.
+
+## 2026-12-17 - 0.10.0 internal Helm application preparation
+
+Prepared an official checksum-locked Helm 4.3.3 Linux amd64 archive and binary,
+dev/prod values with schema validation, a one-replica Worker Deployment,
+ClusterIP Service, ConfigMap, existing-Secret reference, HTTP probes and optional
+disabled TLS Ingress template. Ansible generates an owned immutable Secret only
+on initial install. Added install/check/message-upgrade/explicit-rollback wrapper,
+ownership checks and runtime verification without another container image.
+Local chart/probe validation is recorded in 09_kubernetes/VALIDATION.md.
+Actual remote install, upgrades, rollback and public HTTPS remain pending.
+
+## 2026-12-17 - Actual internal dev Helm installation passed
+
+Student supplied the successful application report and recap: Master ok=32,
+changed=8, unreachable=0, failed=0, skipped=7. The digest-pinned 0.8.0 application
+runs on rahmatik8sworker01 in rahmati-app-dev. Service 10.104.186.139, Service DNS,
+HTTP from Master and Pod, authenticated CRUD, unauthorized rejection, metrics and
+probe-task cleanup all passed. The Deployment is ready with HTTP probes and the
+expected development message. Repeat checks and upgrade/rollback remain pending;
+the supplied excerpt does not show history revision numbers.
+
+## 2026-12-17 - 0.10.1 Helm list compatibility correction
+
+The first repeat check failed before mutation: Helm 4.3.3 rejects list --all.
+The supplied recap had ok=18, changed=0, failed=1 and unreachable=0. The student's
+set-e shell did not reach upgrade. Removed only that list flag; Helm 4 already
+lists all statuses by default. Retained get values --all for rollback inspection.
+Added an actual Helm/Kubernetes HTTP-fixture regression for existing release
+states and argument parsing checks for all playbook Helm commands. Thirteen local
+tests passed; actual remote check/upgrade/rollback remain pending. Prepared a
+small overlay ZIP so the existing tool archive and image need no new delivery.
+
+## 2026-12-17 - Actual dev check and upgrade passed
+
+Student applied tooling 0.10.1. Check passed with ok=31, changed=1 (new local
+evidence only), failed=0, unreachable=0. Upgrade passed with ok=32, changed=2
+(Helm upgrade and evidence save), failed=0, unreachable=0. The running message
+changed to the upgrade demonstration; image digest remained fixed. All runtime
+checks passed in both runs and no new Secret was generated. Actual history:
+revision 1 superseded / Install complete; revision 2 deployed / Upgrade complete.
+Observed rollback target is revision 1; rollback and public HTTPS remain pending.
+
+## 2026-12-17 - Actual dev rollback passed
+
+Student ran rollback dev 1. The play validated the selected revision's values,
+completed Helm rollback, waited for rollout and confirmed the original development
+message at runtime. Service HTTP, Service DNS, protected CRUD, unauthorized write
+rejection, metrics and test-task cleanup all passed with the same image digest.
+Secret generation/creation skipped. Master recap: ok=34, changed=2, unreachable=0,
+failed=0, skipped=5. The changed tasks were rollback and local evidence save.
+History was read and saved on AlmaLinux, but its newly assigned revision number
+was not printed in this excerpt. Dev lifecycle exercise is now verified; prod
+installation, public HTTPS, observability and submission material remain pending.
+
+## 2026-12-17 - Actual internal prod installation passed
+
+Student ran install prod successfully: Master ok=32, changed=4, unreachable=0,
+failed=0, skipped=7. Namespace rahmati-app-prod, independent credential and Helm
+release were created; production message, Worker placement, Service 10.103.23.118
+and all runtime checks passed. Image and application version remain unchanged.
+Prepared a Traefik image-metadata candidate for the next existing-Worker HTTPS
+stage; Docker Hub index/amd64 manifest/config hashes checked. Worker pull and
+TCP80/443 readiness still require controller probes. No ingress/TLS deployment or
+public HTTPS verification has occurred yet.
+
+## 2026-12-17 - Worker ingress prerequisites and 0.11.0 preparation
+
+Student supplied successful empty Worker TCP80/443 listener output and an empty
+IngressClass list, followed by complete containerd pull of the pinned Traefik
+3.8.2 Linux amd64 image. Prepared the small ingress Helm chart, guarded Master
+TLS/ownership workflow, IP-SAN certificate/default TLS store, production Ingress
+enablement with reuse-values, and external trusted HTTPS/redirect checks.
+Added a guard restricting demonstration app upgrade/rollback to dev so it cannot
+reset public prod ingress values. Fourteen new HTTPS and thirteen existing Helm
+tests passed locally, including real native Traefik + FastAPI TLS integration.
+No real ingress deployment or public network verification has occurred locally;
+those remain pending the student's run. Public certificate only will be fetched;
+private key and immutable TLS Secret stay in the managed cluster.
+
+## 2026-12-17 - Actual production HTTPS passed
+
+Student ran run-https.sh install. Worker preflight passed with cached Traefik and
+CNI portmap support. The guarded Master install completed; the public certificate
+was fetched, then external verification on AlmaLinux passed certificate/IP and
+fingerprint validation, permanent HTTP redirect and health/readiness/info/tasks/
+metrics at https://95.38.177.1. Report timestamp 2026-12-17T17:42:57.420129+00:00;
+certificate SHA256 e99edd8e8232bb6fc580eda391534d4a504c694877bb009c7376db546877590d.
+Master ok=10 changed=6; Worker ok=8 changed=0; both failed=0/unreachable=0.
+Generated histories/evidence remain on AlmaLinux; excerpted report/recaps recorded
+without secrets. Next work: resource-aware monitoring, two tested alerts, health
+automation, final source publication and submission material.
+
+## 2026-12-17 - 0.12.0 bounded monitoring preparation
+
+Student capacity probe: Master available RAM 929MiB, Worker 1229MiB, both disks
+23G free. Prepared two Worker Pods with Prometheus 256Mi and Grafana 512Mi limits,
+two-hour bounded sample retention, a provisioned five-panel app dashboard and two
+30-second alert rules. Docker Hub Linux amd64 index/manifest/config metadata
+hashes checked for Prometheus 3.17.0 and Grafana 13.4.0; Worker pulls are pending.
+Ingress chart 0.11.1 extends only status-write resourceNames to include Grafana.
+The workflow preserves prod app values and exposes authenticated /grafana/ on the
+existing HTTPS IP, generating a credential stored privately outside Git.
+Prepared dev-only backlog/down alert exercises with cleanup/restoration and no
+production scaling. Eight local monitoring and fourteen HTTPS regression tests
+passed, including actual promtool virtual-time firing/resolution. Real cluster
+installation, Grafana behavior and actual firing/resolution remain pending.
+
+## 2026-12-17 - Initial monitoring image staging stopped
+
+Student's initial install pulled Prometheus successfully, then Grafana timed out
+with rc=124 after 900 seconds. Manifest was fetched; supplied partial progress
+shows config/layers waiting. Master install was not reached. Root cause remains
+undetermined; no cleanup of cached content or runtime restart was attempted.
+Verified client-local pull flags against containerd v2.2.1 source and prepared a
+live-progress pull diagnostic for the same immutable image. Monitoring and real
+alert exercises remain pending. A Windows mirror probe timed out during TLS;
+this is not evidence about the Worker's mirror connectivity.
+
+## 2026-12-17 - Grafana recovery and actual monitoring install passed
+
+Student's canonical client-local Grafana pull completed and unpacked, retaining
+cached layers. Both images were subsequently skipped as cached. Native Linux
+promtool validation passed, then monitoring install and public checks passed.
+Dev/prod targets are both up; dashboard rahmati-task-api, datasource health and
+Grafana database verified. Both alert rules loaded. Grafana HTTPS passed and
+anonymous dashboard API access was rejected. Original app HTTPS and the same
+certificate fingerprint passed again. Master ok=13 changed=8, Worker ok=9
+changed=2; both failed=0/unreachable=0. Report time 2026-12-17T20:03:54.357524+00:00.
+Password saved privately outside Git, value never supplied. Actual alert test
+explicitly not run yet; browser visual inspection also not supplied. Initial
+download timeout root cause remains undetermined despite successful recovery.
+
+## 2026-12-17 - Actual alert transitions observed; final check timeout
+
+Student test output recorded TaskBacklogHigh firing at 20:13:50.138035Z and
+resolved at 20:14:12.803116Z; TaskApiDown firing at 20:15:00.200963Z and resolved
+at 20:15:23.934515Z. Dev cleanup/empty-state and replica restoration/rollout code
+paths completed before these resolutions. Final monitoring verification then
+timed out; exact API was not identified. Command rc=1, so overall workflow is not
+marked green. Four terminal events transcribed with explicit source/failed status.
+
+## 2026-12-17 - 0.12.1 monitoring reliability patch
+
+Added bounded retry/endpoint context for read-only API checks, no retry for
+permanent authentication errors, a readiness deadline, durable alert phase/event/
+cleanup receipts and local attempt capture before failure assertion. Reports now
+show available Worker memory and read-retry count. Future image pulls use the
+observed working client-local mode. Thirteen monitoring tests passed, including
+injected final-check failure after four saved events; native promtool checks still
+pass. Prepared a small overlay and an ordinary health check without replaying
+fault injection. Real post-test health confirmation remains pending.
+
+## 2026-12-17 - Post-alert health confirmed independently
+
+Student's 0.12.1 ordinary check passed. Both application targets up, dashboard/
+datasource/database healthy, Grafana TLS and anonymous rejection passed, original
+application HTTPS checks passed with unchanged certificate. Zero API retries;
+981 MiB Worker memory available. Master ok=13 changed=2; Worker ok=9 changed=0;
+both failed=0/unreachable=0. Public check UTC20:25:23.044240. Recorded separate
+transcribed evidence while preserving the earlier alert command's rc=1 and all
+four observed events. No repeat fault injection was requested.
+
+## 2026-12-18 - 0.13.0 Bash health automation prepared
+
+Added the noninteractive health_check.sh with a stdlib Python probe: owned ready
+production Pod and pinned image through Master SSH, plus independent strict TLS
+external health JSON. Exit0 healthy, exit1 failure, exit2 usage/prerequisites.
+Interactive wrapper owns its temporary agent and saves a private log. Verification
+uses two deliberate HTTP404 failures between normal checks without changing live
+services. Ten tests passed under native Bash with real local HTTPS and isolated
+SSH transport. CI test entry point now includes these tests. Live cluster execution
+and new GitHub source publication remain pending. No database is used, so the
+assignment's conditional database backup script does not apply.
+
+## 2026-12-18 - Live health check exposed missing Master private IPv4
+
+The initial normal case timed out reading the production Deployment through the
+private API; external HTTPS passed. Read-only diagnostics found adequate Master
+resources and a listening API, but eth0 lacked 10.20.30.100/24. Loopback TLS API
+returned HTTP200. The expected MAC and existing static Netplan/generated networkd
+configuration were intact. Student reapplied only eth0 with networkctl reconfigure
+after identity/config guards. Address/local route returned, all API readyz checks
+passed and both v1.37.4 nodes were Ready. No underlying cause for address loss is
+claimed. Live health/negative cases must still be rerun; the first failed command
+is not marked passed. Detailed evidence: 02_network_security/private-ip-recovery-2026-12-18.md.
+
+## 2026-12-18 - Actual health verification passed; delivery review0.14.0
+
+Student supplied four-case verification: normal health07:22:32Z passed, bad public
+path07:22:37Z returned expected exit1, bad in-Pod path07:22:40Z returned expected
+exit1, normal health07:22:43Z passed. Final VERIFY:PASS. Real log path and output
+are indexed in 03_bash_automation/health-result-2026-12-18.md; no service scaling.
+Prepared read-only node/cluster/Helm history collector, fresh-base site.yml alias,
+architecture/deployment/lessons/deploy-flow and recording/submission guides.
+Audit execution, latest source PR/CI, actual recording and final named archive
+remain pending. No remote publication was performed by the assistant.
+
+## 2026-12-18 - Initial live audit partial; Worker SSH timeout
+
+Student syntax check and Master audit passed. Master also collected current
+node/Pod tables and dev/prod Helm history into controller files. Worker private
+ProxyCommand SSH timed out during banner exchange, leaving no Worker report.
+Master recap ok7 changed4 unreachable0 failed0; Worker ok0 unreachable1 failed0.
+Overall workflow did not pass; shell set-e stopped before Git status/diff.
+Underlying Worker connectivity cause remains unknown. Detailed attempt summary:
+01_linux_infra/audit-attempt-2026-12-18.md. No automatic recovery or publication.
+
+Subsequent diagnostic: Master private address/route intact; direct Worker SSH
+banner probe exit124 after8 seconds. Current API node table showed Master Ready,
+Worker NotReady. Worker console inspection is required; private-IP loss is not
+yet established. Earlier health pass remains historical evidence, not a current
+readiness guarantee. No network reconfiguration has yet been applied to Worker.
+
+Student then supplied Worker console evidence: no IPv4 on eth0, while generated
+networkd Address=10.20.30.234/24 existed. Reapplying eth0 restored the private IPv4
+and direct route to Master. Exact time and underlying address-removal cause are
+unknown. Fresh SSH, node readiness, audit and health checks remain pending.
+See 02_network_security/worker-private-ip-recovery-2026-12-18.md.
+
+## 2026-12-18 - Both audits and current health passed; restart review pending
+
+Student's repeated audit passed on both nodes: Master ok7 changed2, Worker ok3
+changed1, both failed0/unreachable0. Current tables showed both Ready/all15 Pods
+Running. Normal Pod/external health passed at08:38:21Z. Git inspection reached main
+tracking origin/main with uncommitted source overlays; no publication yet. Current
+table also showed Flannel restarts148 Master/9 Worker and API restarts99. These
+need termination/log review; no causal attribution or stable final-run claim is
+made. Five app/monitoring/ingress Pods were replacement Pods aged16m, not preserved
+process/data lifetime. Full transcribed summary:01_linux_infra/audit-result-2026-12-18.md.
+
+## 2026-12-18 - Monitoring recheck and publication review0.14.1
+
+Student monitoring check passed at11:31:40.077051Z: dev/prod up, Grafana dashboard,
+datasource/database/TLS/auth behavior healthy, original app HTTPS/certificate
+unchanged; retries0, Worker available RAM994 MiB. Master ok13 changed1, Worker
+ok9 changed0, both failed0/unreachable0. Previous Flannel log at07:18:19Z showed
+API Service10.96.0.1 timeout; API tail at07:15:43Z showed orderly shutdown without
+its cause. Address-loss cause remains unknown. Read-only remote main remains
+136481a697527394bd5f969fdc5a47e37407bc24. Prepared six-tested local index review
+for known secret/path patterns and updated PR evidence. No commit/push yet.

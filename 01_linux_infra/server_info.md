@@ -1,9 +1,9 @@
 ﻿# Server inventory
 
-Status 2026-12-06: both VMs verified ACTIVE through Ansible/API; root key SSH and
-interface/default routes verified by the student. Private TCP connectivity is NOT
-working yet; explicit cloud TCP/UDP ingress policy is prepared but not applied.
-Kubernetes is not installed.
+Current status through 2026-12-18: both v1.37.4 nodes Ready, application dev/prod,
+HTTPS and monitoring verified. Private TCP/UDP and overlay network checks passed.
+Master lost its runtime private IPv4 and was recovered by guarded reconfiguration;
+API readiness and the later four-case health verifier passed. See troubleshooting.md.
 
 | Name | Role | AZ | Flavor | OS | Public IP | Private IP |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -26,7 +26,7 @@ private SSH keys or full API server objects (may contain passwords).
 
 ## Verified update 2026-12-08
 
-Both public root key logins and routes are working. Private TCP22 was verified in
+Historical checkpoint: both public root key logins and routes were working. Private TCP22 was verified in
 both directions; TCP6443 from Worker to Master returned HTTP200 using a temporary
 private-bound test listener. UDP8472 echo probes independently succeeded in both
 directions. This supersedes earlier unresolved TCP notes. Base/CRI node preparation,

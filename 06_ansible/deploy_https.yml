@@ -1,0 +1,119 @@
+---
+- name: Check the known Worker before exposing production HTTPS
+  hosts: workers
+  gather_facts: true
+  any_errors_fatal: true
+  tasks:
+    - name: Require the managed Worker and its intended addresses
+      ansible.builtin.assert:
+        that:
+          - not ansible_check_mode
+          - inventory_hostname == 'rahmatik8sworker01'
+          - ansible_facts.hostname == inventory_hostname
+          - node_ip == '10.20.30.234'
+          - node_public_ip == '95.38.177.1'
+          - node_ip in ansible_facts.all_ipv4_addresses
+          - node_public_ip in ansible_facts.all_ipv4_addresses
+    - name: Read host processes listening on the intended public TCP ports
+      ansible.builtin.command:
+        argv: [ss, -H, -lntp, '( sport = :80 or sport = :443 )']
+      register: https_host_ports
+      changed_when: false
+    - name: Refuse to collide with an existing host process
+      ansible.builtin.assert:
+        that: https_host_ports.stdout | trim | length == 0
+        fail_msg: 'Worker TCP80/443 has a host listener. Inspect it before deployment; nothing will be stopped.'
+    - name: Read the already pulled image references
+      ansible.builtin.command:
+        argv: [ctr, --namespace, k8s.io, images, list, --quiet]
+      register: https_cached_images
+      changed_when: false
+    - name: Require the verified Traefik image without another download
+      ansible.builtin.assert:
+        that: "'docker.io/library/traefik@sha256:dc8d40892232d26d94ef3548e9d72df94ef693bbd06503e02dd0bdc422672074' in https_cached_images.stdout_lines"
+    - name: Verify that the existing CNI configuration supports host ports
+      ansible.builtin.command:
+        argv: [python3, -c, 'import json; from pathlib import Path; rows=[json.loads(p.read_text()) for p in Path("/etc/cni/net.d").glob("*.conflist")]; assert any(p.get("type")=="portmap" for r in rows for p in r.get("plugins", [])), "CNI portmap plugin missing"; assert Path("/opt/cni/bin/portmap").is_file(), "CNI portmap binary missing"']
+      changed_when: false
+    - name: Mark this run's successful Worker preflight
+      ansible.builtin.set_fact:
+        https_worker_ready: true
+
+- name: Install owned ingress and verify production HTTPS from AlmaLinux
+  hosts: control_plane
+  gather_facts: true
+  any_errors_fatal: true
+  environment:
+    KUBECONFIG: /etc/kubernetes/admin.conf
+    HELM_DRIVER: secret
+  vars:
+    https_mode: check
+    https_root: /opt/rahmati-devops/https/0.11.0
+    https_certificate: '{{ playbook_dir }}/artifacts/https/worker-95.38.177.1.crt'
+  tasks:
+    - name: Require this run's Worker preflight and known Master
+      ansible.builtin.assert:
+        that:
+          - https_mode in ['install', 'check']
+          - not ansible_check_mode
+          - hostvars['rahmatik8sworker01'].https_worker_ready | default(false)
+          - ansible_facts.hostname == 'rahmatik8smaster01'
+          - node_ip == '10.20.30.100'
+    - name: Create a private remote stage directory
+      ansible.builtin.file:
+        path: '{{ https_root }}'
+        state: directory
+        mode: '0700'
+    - name: Copy the ingress chart, public values and guarded orchestration program
+      ansible.builtin.copy:
+        src: '{{ item.src }}'
+        dest: '{{ item.dest }}'
+        mode: '0600'
+        directory_mode: '0700'
+      loop:
+        - {src: '{{ playbook_dir }}/../05_reverse_proxy/charts/rahmati-ingress/', dest: '{{ https_root }}/chart/'}
+        - {src: '{{ playbook_dir }}/../05_reverse_proxy/https_cluster.py', dest: '{{ https_root }}/https_cluster.py'}
+        - {src: '{{ playbook_dir }}/../05_reverse_proxy/task-api-public-values.yaml', dest: '{{ https_root }}/task-api-public-values.yaml'}
+    - name: Install or inspect only owned TLS and ingress resources
+      ansible.builtin.command:
+        argv: [python3, '{{ https_root }}/https_cluster.py', '{{ https_mode }}']
+      register: https_cluster
+      changed_when: (https_cluster.stdout | trim | length > 0) and ((https_cluster.stdout | from_json).actions | length > 0)
+    - name: Create private local storage for evidence and the public certificate
+      ansible.builtin.file:
+        path: '{{ playbook_dir }}/artifacts/https'
+        state: directory
+        mode: '0700'
+      delegate_to: localhost
+      become: false
+      vars:
+        ansible_python_interpreter: '{{ ansible_playbook_python }}'
+    - name: Fetch only the public certificate to AlmaLinux
+      ansible.builtin.fetch:
+        src: /etc/rahmati-devops/tls/server.crt
+        dest: '{{ https_certificate }}'
+        flat: true
+    - name: Verify HTTPS certificate and production endpoints from outside the VMs
+      ansible.builtin.command:
+        argv: ['{{ ansible_playbook_python }}', '{{ playbook_dir }}/../05_reverse_proxy/verify_https.py', --host, 95.38.177.1, --certificate, '{{ https_certificate }}']
+      register: https_external
+      changed_when: false
+      delegate_to: localhost
+      become: false
+      retries: 6
+      delay: 5
+      until: https_external.rc == 0
+      vars:
+        ansible_python_interpreter: '{{ ansible_playbook_python }}'
+    - name: Save non-secret internal and public HTTPS evidence
+      ansible.builtin.copy:
+        dest: '{{ playbook_dir }}/artifacts/https/{{ https_mode }}-{{ ansible_facts.date_time.epoch }}.json'
+        content: '{{ {"cluster": (https_cluster.stdout | from_json), "external": (https_external.stdout | from_json)} | to_nice_json }}'
+        mode: '0600'
+      delegate_to: localhost
+      become: false
+      vars:
+        ansible_python_interpreter: '{{ ansible_playbook_python }}'
+    - name: Report verified public production HTTPS
+      ansible.builtin.debug:
+        msg: '{{ https_external.stdout | from_json }}'

@@ -1,0 +1,16 @@
+global:
+  scrape_interval: 10s
+  evaluation_interval: 10s
+rule_files: [/etc/prometheus/alerts.yml]
+scrape_configs:
+  - job_name: task-api
+    scrape_timeout: 5s
+    sample_limit: 20000
+    static_configs:
+      - targets: [task-api.rahmati-app-dev.svc.cluster.local:8080]
+        labels: {environment: dev}
+      - targets: [task-api.rahmati-app-prod.svc.cluster.local:8080]
+        labels: {environment: prod}
+  - job_name: prometheus
+    static_configs:
+      - targets: [localhost:9090]

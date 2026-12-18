@@ -1,0 +1,11 @@
+app:
+  environment: prod
+  message: Rahmati task API - production
+  maxTasks: 200
+resources:
+  requests:
+    cpu: 50m
+    memory: 64Mi
+  limits:
+    cpu: 250m
+    memory: 128Mi

@@ -1,0 +1,229 @@
+---
+- name: Manage the dedicated internal Task API Helm release
+  hosts: control_plane
+  gather_facts: true
+  any_errors_fatal: true
+  environment:
+    KUBECONFIG: /etc/kubernetes/admin.conf
+    HELM_DRIVER: secret
+  vars:
+    app_mode: check
+    app_environment: dev
+    app_rollback_revision: 0
+    app_namespace: 'rahmati-app-{{ app_environment }}'
+    app_release: rahmati-task-api
+    app_root: /opt/rahmati-devops/application/0.10.0
+    app_helm: /opt/rahmati-devops/helm/v4.3.3/helm
+    app_helm_sha256: aa3a2a5e06dce2711845f61255956373a7360ab3ce4f961e164d15d4e5485d5a
+    app_image: ghcr.io/nasserrahmati1355/rahmati-task-api@sha256:6540caf9ee9b678ff4adff0466b1dcfdbe0a2912a44206d038cb7ad76c46e6e5
+  tasks:
+    - name: Validate the requested action and known control-plane identity
+      ansible.builtin.assert:
+        that:
+          - app_mode in ['install', 'check', 'upgrade-demo', 'rollback']
+          - app_environment in ['dev', 'prod']
+          - app_environment == 'dev' or app_mode not in ['upgrade-demo', 'rollback']
+          - not ansible_check_mode
+          - app_mode != 'rollback' or (app_rollback_revision | string is match('^[1-9][0-9]*$'))
+          - inventory_hostname == 'rahmatik8smaster01'
+          - ansible_facts.hostname == inventory_hostname
+          - ansible_facts.distribution == 'Ubuntu'
+          - node_ip in ansible_facts.all_ipv4_addresses
+    - name: Read the original cluster ownership marker
+      ansible.builtin.slurp:
+        src: /etc/kubernetes/rahmati-bootstrap.json
+      register: app_cluster_marker
+    - name: Require the intended kubeadm cluster
+      ansible.builtin.assert:
+        that:
+          - (app_cluster_marker.content | b64decode | from_json).project == 'rahmati-devops-final-project'
+          - (app_cluster_marker.content | b64decode | from_json).node_name == inventory_hostname
+          - (app_cluster_marker.content | b64decode | from_json).endpoint == '10.20.30.100:6443'
+    - name: Read actual node readiness and private addresses
+      ansible.builtin.command:
+        argv: [kubectl, get, nodes, -o, json]
+      register: app_nodes
+      changed_when: false
+    - name: Require both expected nodes Ready on the private network
+      ansible.builtin.assert:
+        that: app_nodes.stdout | from_json | app_cluster_ready
+    - name: Prepare the verified Helm binary locally
+      ansible.builtin.command:
+        argv: ['{{ ansible_playbook_python }}', '{{ playbook_dir }}/../09_kubernetes/helm.py']
+      delegate_to: localhost
+      become: false
+      register: app_local_helm
+      changed_when: false
+      vars:
+        ansible_python_interpreter: '{{ ansible_playbook_python }}'
+    - name: Create private directories for this stage and pinned Helm
+      ansible.builtin.file:
+        path: '{{ item }}'
+        state: directory
+        mode: '0700'
+      loop: ['{{ app_root }}', /opt/rahmati-devops/helm/v4.3.3]
+    - name: Copy the pinned binary without modifying system Helm
+      ansible.builtin.copy:
+        src: '{{ app_local_helm.stdout | trim }}'
+        dest: '{{ app_helm }}'
+        mode: '0700'
+    - name: Read the installed Helm checksum
+      ansible.builtin.stat:
+        path: '{{ app_helm }}'
+        checksum_algorithm: sha256
+      register: app_helm_stat
+    - name: Verify the exact Helm binary before execution
+      ansible.builtin.assert:
+        that: app_helm_stat.stat.checksum == app_helm_sha256
+    - name: Copy the application chart and verification program
+      ansible.builtin.copy:
+        src: '{{ item.src }}'
+        dest: '{{ item.dest }}'
+        mode: '0600'
+        directory_mode: '0700'
+      loop:
+        - {src: '{{ playbook_dir }}/../09_kubernetes/charts/task-api/', dest: '{{ app_root }}/chart/'}
+        - {src: '{{ playbook_dir }}/../09_kubernetes/verify_release.py', dest: '{{ app_root }}/verify_release.py'}
+    - name: Lint the chosen environment before changing Kubernetes resources
+      ansible.builtin.command:
+        argv: ['{{ app_helm }}', lint, '{{ app_root }}/chart', --strict, --values, '{{ app_root }}/chart/values-{{ app_environment }}.yaml']
+      changed_when: false
+    - name: Read the reserved application namespace
+      ansible.builtin.command:
+        argv: [kubectl, get, namespace, '{{ app_namespace }}', --ignore-not-found, -o, json]
+      register: app_ns_read
+      changed_when: false
+    - name: Normalize a missing namespace
+      ansible.builtin.set_fact:
+        app_ns: '{{ app_ns_read.stdout | app_json_object }}'
+    - name: Refuse foreign namespaces and absent namespaces outside initial install
+      ansible.builtin.assert:
+        that:
+          - app_ns | app_owned_namespace
+          - app_ns | length > 0 or app_mode == 'install'
+    - name: Read any existing reserved chart objects
+      ansible.builtin.command:
+        argv: [kubectl, get, deployment/task-api, service/task-api, configmap/task-api-config, ingress/task-api, -n, '{{ app_namespace }}', --ignore-not-found, -o, json]
+      register: app_objects
+      changed_when: false
+      when: app_ns | length > 0
+    - name: Refuse to replace foreign resources
+      ansible.builtin.assert:
+        that: app_objects.stdout | app_json_object | app_owned_objects(app_namespace)
+      when: app_ns | length > 0
+    - name: Read Helm releases in the existing namespace
+      ansible.builtin.command:
+        argv: ['{{ app_helm }}', list, --namespace, '{{ app_namespace }}', --filter, '^rahmati-task-api$', -o, json]
+      register: app_releases_read
+      changed_when: false
+      when: app_ns | length > 0
+    - name: Normalize release presence
+      ansible.builtin.set_fact:
+        app_releases: '{{ (app_releases_read.stdout | from_json) if (app_ns | length > 0) else [] }}'
+    - name: Require install once and explicit upgrades or rollback thereafter
+      ansible.builtin.assert:
+        that:
+          - (app_releases | length == 0) if app_mode == 'install' else (app_releases | length == 1)
+          - app_releases | length == 0 or (app_releases[0].chart is match('^task-api-'))
+          - app_releases | length == 0 or app_releases[0].status in ['deployed', 'failed']
+        fail_msg: 'Install requires an absent release. Use check for an installed release; inspect pending/foreign releases without retrying a mutation.'
+    - name: Create only a missing project namespace
+      ansible.builtin.command:
+        argv: [kubectl, create, -f, '-']
+        stdin: '{{ {"apiVersion": "v1", "kind": "Namespace", "metadata": {"name": app_namespace, "labels": {"app.kubernetes.io/part-of": "rahmati-devops-final-project"}}} | to_json }}'
+      when: app_ns | length == 0
+    - name: Inspect the selected rollback values before any rollback request
+      ansible.builtin.command:
+        argv: ['{{ app_helm }}', get, values, '{{ app_release }}', --namespace, '{{ app_namespace }}', --revision, '{{ app_rollback_revision | string }}', --all, -o, json]
+      register: app_rollback_values
+      changed_when: false
+      when: app_mode == 'rollback'
+    - name: Require the selected revision to belong to this environment and published image
+      ansible.builtin.assert:
+        that:
+          - (app_rollback_values.stdout | from_json).app.environment == app_environment
+          - ((app_rollback_values.stdout | from_json).image.repository ~ '@' ~ (app_rollback_values.stdout | from_json).image.digest) == app_image
+          - not (app_rollback_values.stdout | from_json).ingress.enabled
+      when: app_mode == 'rollback'
+    - name: Read the application credential without logging it
+      ansible.builtin.command:
+        argv: [kubectl, get, secret, task-api-credentials, -n, '{{ app_namespace }}', --ignore-not-found, -o, json]
+      register: app_secret_read
+      changed_when: false
+      no_log: true
+    - name: Normalize and validate any existing credential
+      ansible.builtin.set_fact:
+        app_secret: '{{ app_secret_read.stdout | app_json_object }}'
+      no_log: true
+    - name: Refuse foreign or malformed credentials and unexpected credential loss
+      ansible.builtin.assert:
+        that:
+          - app_secret | length == 0 or app_secret | app_valid_secret(app_namespace)
+          - app_secret | length > 0 or app_mode == 'install'
+      no_log: true
+    - name: Generate a new write credential only for initial install
+      ansible.builtin.command:
+        argv: [python3, -c, 'import secrets; print(secrets.token_urlsafe(36))']
+      register: app_new_key
+      changed_when: false
+      when: app_secret | length == 0
+      no_log: true
+    - name: Create an immutable owned Secret without Helm values or command-line secrets
+      ansible.builtin.command:
+        argv: [kubectl, create, -f, '-']
+        stdin: '{{ {"apiVersion": "v1", "kind": "Secret", "type": "Opaque", "immutable": true, "metadata": {"name": "task-api-credentials", "namespace": app_namespace, "labels": {"app.kubernetes.io/part-of": "rahmati-devops-final-project", "app.kubernetes.io/managed-by": "Ansible"}}, "data": {"APP_API_TOKEN": (app_new_key.stdout | trim | b64encode)}} | to_json }}'
+      when: app_secret | length == 0
+      no_log: true
+    - name: Install the release with environment values and bounded readiness wait
+      ansible.builtin.command:
+        argv: ['{{ app_helm }}', install, '{{ app_release }}', '{{ app_root }}/chart', --namespace, '{{ app_namespace }}', --values, '{{ app_root }}/chart/values-{{ app_environment }}.yaml', --wait=watcher, --timeout, 180s]
+      when: app_mode == 'install'
+    - name: Upgrade only the demonstration message using the same image
+      ansible.builtin.command:
+        argv: ['{{ app_helm }}', upgrade, '{{ app_release }}', '{{ app_root }}/chart', --namespace, '{{ app_namespace }}', --reset-values, --values, '{{ app_root }}/chart/values-{{ app_environment }}.yaml', --values, '{{ app_root }}/chart/values-demo.yaml', --wait=watcher, --timeout, 180s]
+      when: app_mode == 'upgrade-demo'
+    - name: Roll back to the explicitly selected recorded revision
+      ansible.builtin.command:
+        argv: ['{{ app_helm }}', rollback, '{{ app_release }}', '{{ app_rollback_revision | string }}', --namespace, '{{ app_namespace }}', --wait=watcher, --timeout, 180s]
+      when: app_mode == 'rollback'
+    - name: Wait for the real Deployment rollout
+      ansible.builtin.command:
+        argv: [kubectl, rollout, status, deployment/task-api, -n, '{{ app_namespace }}', --timeout=180s]
+      changed_when: false
+    - name: Verify Service HTTP, DNS, probes, configuration, protected CRUD and metrics
+      ansible.builtin.command:
+        argv: [python3, '{{ app_root }}/verify_release.py', '{{ app_namespace }}', '{{ app_environment }}', '{{ app_image }}']
+      register: app_verification
+      changed_when: false
+    - name: Verify that install or upgrade changed the intended configuration
+      ansible.builtin.assert:
+        that:
+          - app_mode != 'upgrade-demo' or (app_verification.stdout | from_json).message == 'Rahmati task API - upgrade demonstration'
+          - app_mode != 'install' or (app_verification.stdout | from_json).message == ('Rahmati task API - development' if app_environment == 'dev' else 'Rahmati task API - production')
+          - app_mode != 'rollback' or (app_verification.stdout | from_json).message == (app_rollback_values.stdout | from_json).app.message
+    - name: Read revision history without Secret manifests or values
+      ansible.builtin.command:
+        argv: ['{{ app_helm }}', history, '{{ app_release }}', -n, '{{ app_namespace }}', -o, json]
+      register: app_history
+      changed_when: false
+    - name: Create private evidence storage on AlmaLinux
+      ansible.builtin.file:
+        path: '{{ playbook_dir }}/artifacts/application'
+        state: directory
+        mode: '0700'
+      delegate_to: localhost
+      become: false
+      vars:
+        ansible_python_interpreter: '{{ ansible_playbook_python }}'
+    - name: Save this action and non-secret runtime evidence
+      ansible.builtin.copy:
+        dest: '{{ playbook_dir }}/artifacts/application/{{ app_environment }}-{{ app_mode }}-{{ ansible_facts.date_time.epoch }}.json'
+        content: '{{ {"timestamp_utc": ansible_facts.date_time.iso8601, "mode": app_mode, "namespace": app_namespace, "checks": (app_verification.stdout | from_json), "history": (app_history.stdout | from_json)} | to_nice_json }}'
+        mode: '0600'
+      delegate_to: localhost
+      become: false
+      vars:
+        ansible_python_interpreter: '{{ ansible_playbook_python }}'
+    - name: Report the current application state
+      ansible.builtin.debug:
+        msg: '{{ app_verification.stdout | from_json }}'

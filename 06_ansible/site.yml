@@ -1,0 +1,3 @@
+---
+# Fresh-node base entry point; initialized clusters are intentionally rejected.
+- import_playbook: prepare_nodes.yml

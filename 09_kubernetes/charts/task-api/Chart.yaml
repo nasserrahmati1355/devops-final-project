@@ -1,0 +1,7 @@
+apiVersion: v2
+name: task-api
+description: Small ephemeral task API for naser rahmati's DevOps final project
+type: application
+version: 0.10.0
+appVersion: "0.8.0"
+kubeVersion: ">=1.34.0-0 <1.38.0-0"

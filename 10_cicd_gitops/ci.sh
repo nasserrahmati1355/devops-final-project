@@ -8,6 +8,12 @@ if [[ "$ci_mode" != test && "$ci_mode" != publish ]]; then
 fi
 ci_base='docker.io/library/python@sha256:4a68d3169325c47e1bafbb86425220f03fbdff6f079a419e8d39407183288217'
 if [[ "$ci_mode" == test ]]; then
+    bash -n 03_bash_automation/health_check.sh
+    bash -n 03_bash_automation/run-health.sh
+    bash -n 01_linux_infra/server_audit.sh
+    bash -n 06_ansible/run-audit.sh
+    python3 -m unittest discover -s 03_bash_automation/tests -v
+    python3 -m unittest discover -s 07_git_workflow/tests -p test_review_staged.py -v
     docker pull --platform linux/amd64 "$ci_base"
     python3 04_application/verify_local.py
     exit 0

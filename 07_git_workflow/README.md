@@ -1,8 +1,13 @@
 # GitHub account and repository stage - 0.9.0
 
-Destination: nasserrahmati1355/devops-final-project. Account ID 46401681 was checked
-against the public GitHub profile. Repository visibility is awaiting the student's
-choice; no repository, PR or package has been created by the assistant.
+Current status: public repository nasserrahmati1355/devops-final-project exists,
+PR1 merged, initial main CI and GHCR publication passed. Account ID46401681 was
+verified. Later source overlays still require publication; follow FINAL_SOURCE_REVIEW.md.
+The sections below describe the historical initial setup, not the current pending
+action. Do not recreate the repository or rerun preparation over the existing Git tree.
+
+Tooling0.14.1 adds the read-only indexed-source review documented in INDEX_REVIEW.md.
+Use it after staging the remaining operations source; it never commits or pushes.
 
 ## First: authenticate the student's account
 

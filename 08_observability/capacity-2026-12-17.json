@@ -1,0 +1,9 @@
+{
+  "source": "student-provided free -m and df -h / output",
+  "nodes": {
+    "rahmatik8smaster01": {"memory_total_mib": 1970, "memory_available_mib": 929, "swap_mib": 0, "root_disk_available": "23G"},
+    "rahmatik8sworker01": {"memory_total_mib": 1970, "memory_available_mib": 1229, "swap_mib": 0, "root_disk_available": "23G"}
+  },
+  "planned_worker_memory_limits_mib": {"prometheus": 256, "grafana": 512},
+  "initial_install_minimum_available_mib": 900
+}

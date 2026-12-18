@@ -1,0 +1,78 @@
+---
+- name: Collect read-only audits from the two project nodes
+  hosts: k8s
+  gather_facts: false
+  tasks:
+    - name: Run the bounded read-only node audit
+      ansible.builtin.script: ../01_linux_infra/server_audit.sh
+      args:
+        executable: /bin/bash
+      register: node_audit
+      changed_when: false
+      failed_when: false
+    - name: Create local audit output directory
+      ansible.builtin.file:
+        path: '{{ playbook_dir }}/../01_linux_infra/audit_output'
+        state: directory
+        mode: '0700'
+      delegate_to: localhost
+      become: false
+      run_once: true
+      vars: {ansible_python_interpreter: '{{ ansible_playbook_python }}'}
+    - name: Preserve node audit before asserting its result
+      ansible.builtin.copy:
+        dest: '{{ playbook_dir }}/../01_linux_infra/audit_output/{{ inventory_hostname }}.txt'
+        content: |
+          {{ node_audit.stdout | default("") }}
+          STDERR:
+          {{ node_audit.stderr | default("") }}
+          EXIT={{ node_audit.rc | default(-1) }}
+        mode: '0600'
+      delegate_to: localhost
+      become: false
+      vars: {ansible_python_interpreter: '{{ ansible_playbook_python }}'}
+    - name: Require each node audit to pass
+      ansible.builtin.assert:
+        that: node_audit.rc == 0
+        fail_msg: Audit failed; inspect the saved node report. No automatic repair was attempted.
+
+- name: Collect current cluster tables and application release history
+  hosts: control_plane
+  gather_facts: false
+  tasks:
+    - name: Read current cluster and Helm evidence
+      ansible.builtin.command:
+        argv: '{{ item.argv }}'
+      loop:
+        - name: nodes.txt
+          argv: [timeout, '20', kubectl, '--kubeconfig=/etc/kubernetes/admin.conf', '--request-timeout=15s', get, nodes, -o, wide]
+        - name: pods.txt
+          argv: [timeout, '20', kubectl, '--kubeconfig=/etc/kubernetes/admin.conf', '--request-timeout=15s', get, pods, -A, -o, wide]
+        - name: helm-history-dev.json
+          argv: [timeout, '25', /opt/rahmati-devops/helm/v4.3.3/helm, history, rahmati-task-api, -n, rahmati-app-dev, '--kubeconfig=/etc/kubernetes/admin.conf', -o, json]
+        - name: helm-history-prod.json
+          argv: [timeout, '25', /opt/rahmati-devops/helm/v4.3.3/helm, history, rahmati-task-api, -n, rahmati-app-prod, '--kubeconfig=/etc/kubernetes/admin.conf', -o, json]
+      loop_control:
+        label: '{{ item.name }}'
+      register: cluster_audit
+      changed_when: false
+    - name: Create local cluster evidence directory
+      ansible.builtin.file:
+        path: '{{ playbook_dir }}/../09_kubernetes/kubectl_output'
+        state: directory
+        mode: '0700'
+      delegate_to: localhost
+      become: false
+      vars: {ansible_python_interpreter: '{{ ansible_playbook_python }}'}
+    - name: Save only cluster tables and Helm history
+      ansible.builtin.copy:
+        dest: '{{ playbook_dir }}/../09_kubernetes/kubectl_output/{{ item.item.name }}'
+        content: |
+          {{ item.stdout }}
+        mode: '0600'
+      loop: '{{ cluster_audit.results }}'
+      loop_control:
+        label: '{{ item.item.name }}'
+      delegate_to: localhost
+      become: false
+      vars: {ansible_python_interpreter: '{{ ansible_playbook_python }}'}

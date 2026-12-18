@@ -1,0 +1,32 @@
+rule_files: [../charts/rahmati-observability/files/alerts.yml]
+evaluation_interval: 10s
+tests:
+  - interval: 10s
+    input_series:
+      - series: 'up{job="task-api",environment="dev",instance="dev:8080"}'
+        values: '1 1 1 0 0 0 0 0 0 1 1'
+      - series: 'up{job="task-api",environment="prod",instance="prod:8080"}'
+        values: '1x10'
+      - series: 'rahmati_tasks{job="task-api",environment="dev",instance="dev:8080",state="pending"}'
+        values: '0 0 0 11 11 11 11 11 11 0 0'
+      - series: 'rahmati_tasks{job="task-api",environment="prod",instance="prod:8080",state="pending"}'
+        values: '0x10'
+    alert_rule_test:
+      - {eval_time: 20s, alertname: TaskApiDown, exp_alerts: []}
+      - {eval_time: 20s, alertname: TaskBacklogHigh, exp_alerts: []}
+      - eval_time: 60s
+        alertname: TaskApiDown
+        exp_alerts:
+          - exp_labels: {job: task-api, environment: dev, instance: 'dev:8080', severity: critical}
+            exp_annotations:
+              summary: Task API is unreachable in dev
+              description: The configured metrics target has failed for at least 30 seconds. See 08_observability/runbook.md.
+      - eval_time: 60s
+        alertname: TaskBacklogHigh
+        exp_alerts:
+          - exp_labels: {job: task-api, environment: dev, instance: 'dev:8080', state: pending, severity: warning}
+            exp_annotations:
+              summary: Task backlog is high in dev
+              description: More than 10 pending tasks for at least 30 seconds. See 08_observability/runbook.md.
+      - {eval_time: 90s, alertname: TaskApiDown, exp_alerts: []}
+      - {eval_time: 90s, alertname: TaskBacklogHigh, exp_alerts: []}

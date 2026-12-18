@@ -1,0 +1,10 @@
+apiVersion: 1
+providers:
+  - name: Rahmati lab
+    orgId: 1
+    folder: Rahmati lab
+    type: file
+    disableDeletion: true
+    editable: false
+    options:
+      path: /etc/rahmati

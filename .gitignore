@@ -13,10 +13,13 @@ __pycache__/
 *.tar.gz
 
 06_ansible/artifacts/
+03_bash_automation/artifacts/
 04_application/artifacts/
 07_git_workflow/artifacts/
 07_git_workflow/.tools/
 07_git_workflow/vendor/
+09_kubernetes/.tools/
+09_kubernetes/vendor/
 *.retry
 arvan.ini
 .arvan.ini

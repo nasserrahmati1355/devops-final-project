@@ -1,0 +1,70 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: prometheus
+  labels:
+    {{- include "monitor.labels" . | nindent 4 }}
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector:
+    matchLabels: {app.kubernetes.io/name: prometheus, app.kubernetes.io/instance: rahmati-observability}
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: prometheus
+        {{- include "monitor.labels" . | nindent 8 }}
+      annotations:
+        checksum/config: {{ include (print $.Template.BasePath "/configmap.yaml") . | sha256sum }}
+    spec:
+      automountServiceAccountToken: false
+      nodeSelector: {kubernetes.io/hostname: {{ .Values.workerHostname }}}
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65534
+        runAsGroup: 65534
+        fsGroup: 65534
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: prometheus
+          image: {{ .Values.prometheusImage | quote }}
+          imagePullPolicy: IfNotPresent
+          args:
+            - --config.file=/etc/prometheus/prometheus.yml
+            - --storage.tsdb.path=/prometheus
+            - --storage.tsdb.retention.time=2h
+            - --storage.tsdb.retention.size=256MB
+            - --query.max-concurrency=4
+            - --query.max-samples=1000000
+          env:
+            - {name: GOMEMLIMIT, value: 180MiB}
+          ports: [{name: http, containerPort: 9090}]
+          startupProbe: {httpGet: {path: /-/ready, port: http}, periodSeconds: 3, failureThreshold: 60}
+          readinessProbe: {httpGet: {path: /-/ready, port: http}}
+          livenessProbe: {httpGet: {path: /-/healthy, port: http}, initialDelaySeconds: 15}
+          resources:
+            requests: {cpu: 50m, memory: 96Mi, ephemeral-storage: 128Mi}
+            limits: {cpu: 500m, memory: 256Mi, ephemeral-storage: 1Gi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          volumeMounts:
+            - {name: config, mountPath: /etc/prometheus, readOnly: true}
+            - {name: data, mountPath: /prometheus}
+            - {name: temporary, mountPath: /tmp}
+      volumes:
+        - {name: config, configMap: {name: rahmati-monitoring-config}}
+        - {name: data, emptyDir: {sizeLimit: 1Gi}}
+        - {name: temporary, emptyDir: {medium: Memory, sizeLimit: 16Mi}}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: prometheus
+  labels:
+    {{- include "monitor.labels" . | nindent 4 }}
+spec:
+  type: ClusterIP
+  selector: {app.kubernetes.io/name: prometheus, app.kubernetes.io/instance: rahmati-observability}
+  ports: [{name: http, port: 9090, targetPort: http}]

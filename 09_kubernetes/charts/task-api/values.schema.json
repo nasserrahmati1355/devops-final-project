@@ -1,0 +1,62 @@
+{
+  "$schema": "https://json-schema.org/draft-07/schema#",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["replicaCount", "image", "app", "auth", "workerHostname", "resources", "ingress"],
+  "properties": {
+    "replicaCount": {"type": "integer", "enum": [1]},
+    "image": {
+      "type": "object", "additionalProperties": false,
+      "required": ["repository", "digest", "pullPolicy"],
+      "properties": {
+        "repository": {"type": "string", "const": "ghcr.io/nasserrahmati1355/rahmati-task-api"},
+        "digest": {"type": "string", "pattern": "^sha256:[a-f0-9]{64}$"},
+        "pullPolicy": {"type": "string", "enum": ["IfNotPresent", "Never"]}
+      }
+    },
+    "app": {
+      "type": "object", "additionalProperties": false,
+      "required": ["environment", "message", "maxTasks"],
+      "properties": {
+        "environment": {"type": "string", "enum": ["dev", "prod"]},
+        "message": {"type": "string", "minLength": 1, "maxLength": 160},
+        "maxTasks": {"type": "integer", "minimum": 1, "maximum": 10000}
+      }
+    },
+    "auth": {
+      "type": "object", "additionalProperties": false,
+      "required": ["existingSecret", "key"],
+      "properties": {
+        "existingSecret": {"type": "string", "const": "task-api-credentials"},
+        "key": {"type": "string", "const": "APP_API_TOKEN"}
+      }
+    },
+    "workerHostname": {"type": "string", "const": "rahmatik8sworker01"},
+    "resources": {
+      "type": "object", "additionalProperties": false, "required": ["requests", "limits"],
+      "properties": {
+        "requests": {"$ref": "#/definitions/quantities"},
+        "limits": {"$ref": "#/definitions/quantities"}
+      }
+    },
+    "ingress": {
+      "type": "object", "additionalProperties": false,
+      "required": ["enabled", "className", "host", "tlsSecret"],
+      "properties": {
+        "enabled": {"type": "boolean"},
+        "className": {"type": "string", "minLength": 1, "pattern": "^[a-z0-9][a-z0-9.-]*$"},
+        "host": {"type": "string", "pattern": "^$|^[a-z0-9][a-z0-9.-]*$"},
+        "tlsSecret": {"type": "string", "const": "rahmati-task-api-tls"}
+      }
+    }
+  },
+  "definitions": {
+    "quantities": {
+      "type": "object", "additionalProperties": false, "required": ["cpu", "memory"],
+      "properties": {
+        "cpu": {"type": "string", "pattern": "^[1-9][0-9]*m$"},
+        "memory": {"type": "string", "pattern": "^[1-9][0-9]*Mi$"}
+      }
+    }
+  }
+}

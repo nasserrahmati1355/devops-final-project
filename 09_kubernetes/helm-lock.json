@@ -1,0 +1,11 @@
+{
+  "version": "v4.3.3",
+  "platform": "linux/amd64",
+  "url": "https://get.helm.sh/helm-v4.3.3-linux-amd64.tar.gz",
+  "archive": "helm-v4.3.3-linux-amd64.tar.gz",
+  "archive_sha256": "6cdf79e68da335e67f615c89c9ff090ff4733dbfef5ee8fd5f93ffbdd7460656",
+  "member": "linux-amd64/helm",
+  "binary_sha256": "aa3a2a5e06dce2711845f61255956373a7360ab3ce4f961e164d15d4e5485d5a",
+  "release": "https://github.com/helm/helm/releases/tag/v4.3.3",
+  "compatibility": "https://helm.sh/docs/topics/version_skew/"
+}

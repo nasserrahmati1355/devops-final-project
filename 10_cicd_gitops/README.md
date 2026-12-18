@@ -1,7 +1,9 @@
 # Task API CI and image publication - 0.9.0
 
-The workflow is prepared in .github/workflows/ci.yml. No actual GitHub run, PR
-merge, GHCR publication or Kubernetes deployment has been observed yet.
+PR #1 merged and the main CI tests/publication passed in run 50032563449. Its
+digest-pinned image is deployed on the actual cluster. Later source overlays,
+including the 0.13.0 health tests added to ci.sh, still need a new branch, review
+and successful GitHub run. Earlier green CI is not evidence for these newer files.
 
 Pull requests into main and pushes to main run the same controller verifier that
 the student successfully executed on AlmaLinux: build the test image offline,
@@ -34,4 +36,6 @@ repository's visibility. See [GHCR authentication and visibility](https://docs.g
 Deployment flow: reviewed feature branch -> successful PR tests -> reviewed merge
 into main -> successful main tests -> GHCR publication -> digest verification ->
 Ansible/image staging -> Helm install/upgrade -> real HTTPS health check.
-The final three stages have not been implemented in this release.
+Image staging, Helm deployment and external HTTPS checks have now passed on the
+real cluster. Deployment remains an explicit controller operation; no unattended
+GitHub-to-cluster deployment or GitOps reconciler is claimed.

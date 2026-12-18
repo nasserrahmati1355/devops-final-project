@@ -1,0 +1,20 @@
+{{- if or (ne .Release.Namespace "rahmati-app-prod") (ne .Release.Name "rahmati-ingress") }}
+{{- fail "Use release rahmati-ingress in namespace rahmati-app-prod" }}
+{{- end }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: rahmati-ingress
+  labels:
+    {{- include "rahmati-ingress.labels" . | nindent 4 }}
+data:
+  dynamic.yaml: |
+    tls:
+      stores:
+        default:
+          defaultCertificate:
+            certFile: /certs/tls.crt
+            keyFile: /certs/tls.key
+      options:
+        default:
+          minVersion: VersionTLS12

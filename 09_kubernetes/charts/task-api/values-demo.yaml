@@ -1,0 +1,3 @@
+# Deliberate configuration-only change for the upgrade/rollback exercise.
+app:
+  message: Rahmati task API - upgrade demonstration
