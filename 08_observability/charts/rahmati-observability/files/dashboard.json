@@ -1,0 +1,17 @@
+{
+  "uid": "rahmati-task-api", "title": "Rahmati Task API", "schemaVersion": 39,
+  "version": 1, "refresh": "10s", "timezone": "browser",
+  "time": {"from": "now-15m", "to": "now"}, "tags": ["devops-final-project"],
+  "panels": [
+    {"id": 1, "title": "Target availability", "type": "stat", "gridPos": {"x": 0, "y": 0, "w": 12, "h": 5},
+      "datasource": {"type": "prometheus", "uid": "rahmati-prometheus"}, "targets": [{"refId": "A", "expr": "up{job=\"task-api\"}", "legendFormat": "{{environment}}"}]},
+    {"id": 2, "title": "Pending tasks", "type": "timeseries", "gridPos": {"x": 12, "y": 0, "w": 12, "h": 5},
+      "datasource": {"type": "prometheus", "uid": "rahmati-prometheus"}, "targets": [{"refId": "A", "expr": "rahmati_tasks{job=\"task-api\",state=\"pending\"}", "legendFormat": "{{environment}}"}]},
+    {"id": 3, "title": "Requests per second", "type": "timeseries", "gridPos": {"x": 0, "y": 5, "w": 12, "h": 7},
+      "datasource": {"type": "prometheus", "uid": "rahmati-prometheus"}, "targets": [{"refId": "A", "expr": "sum by(environment,status) (rate(rahmati_http_requests_total{job=\"task-api\"}[2m]))", "legendFormat": "{{environment}} {{status}}"}]},
+    {"id": 4, "title": "Response latency p95 (seconds)", "type": "timeseries", "gridPos": {"x": 12, "y": 5, "w": 12, "h": 7},
+      "datasource": {"type": "prometheus", "uid": "rahmati-prometheus"}, "targets": [{"refId": "A", "expr": "histogram_quantile(0.95, sum by(environment,le) (rate(rahmati_http_request_duration_seconds_bucket{job=\"task-api\"}[2m])))", "legendFormat": "{{environment}}"}]},
+    {"id": 5, "title": "Firing alerts (empty means none)", "type": "table", "gridPos": {"x": 0, "y": 12, "w": 24, "h": 6},
+      "datasource": {"type": "prometheus", "uid": "rahmati-prometheus"}, "targets": [{"refId": "A", "expr": "ALERTS{alertstate=\"firing\"}", "instant": true, "format": "table"}]}
+  ]
+}

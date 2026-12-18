@@ -1,0 +1,93 @@
+AUDIT UTC=2026-12-18T08:37:54Z HOST=rahmatik8smaster01
+
+=== OS release ===
+PRETTY_NAME="Ubuntu 24.04.4 LTS"
+NAME="Ubuntu"
+VERSION_ID="24.04"
+VERSION="24.04.4 LTS (Noble Numbat)"
+VERSION_CODENAME=noble
+ID=ubuntu
+ID_LIKE=debian
+HOME_URL="https://www.ubuntu.com/"
+SUPPORT_URL="https://help.ubuntu.com/"
+BUG_REPORT_URL="https://bugs.launchpad.net/ubuntu/"
+PRIVACY_POLICY_URL="https://www.ubuntu.com/legal/terms-and-policies/privacy-policy"
+UBUNTU_CODENAME=noble
+LOGO=ubuntu-logo
+
+=== Kernel ===
+6.8.0-138-generic
+
+=== Uptime and load ===
+ 08:37:54 up 11 days, 22:03,  2 users,  load average: 0.53, 0.38, 0.35
+
+=== CPU count ===
+2
+
+=== Memory ===
+               total        used        free      shared  buff/cache   available
+Mem:            1970        1047         125           5        1054         923
+Swap:              0           0           0
+
+=== Root filesystem ===
+Filesystem      Size  Used Avail Use% Mounted on
+/dev/vda3        28G  3.5G   23G  14% /
+
+=== IPv4 addresses ===
+lo               UNKNOWN        127.0.0.1/8 
+eth0             UP             10.20.30.100/24 
+eth1             UP             95.38.186.205/23 metric 100 
+flannel.1        UNKNOWN        10.244.0.0/32 
+cni0             UP             10.244.0.1/24 
+
+=== IPv4 routes ===
+default via 95.38.186.1 dev eth1 proto dhcp src 95.38.186.205 metric 100 
+10.20.30.0/24 dev eth0 proto kernel scope link src 10.20.30.100 
+10.244.0.0/24 dev cni0 proto kernel scope link src 10.244.0.1 
+10.244.1.0/24 via 10.244.1.0 dev flannel.1 onlink 
+95.38.186.0/23 dev eth1 proto kernel scope link src 95.38.186.205 metric 100 
+95.38.186.1 dev eth1 proto dhcp scope link src 95.38.186.205 metric 100 
+95.38.186.10 dev eth1 proto dhcp scope link src 95.38.186.205 metric 100 
+169.254.169.254 via 95.38.186.10 dev eth1 proto dhcp src 95.38.186.205 metric 100 
+217.218.127.127 via 95.38.186.1 dev eth1 proto dhcp src 95.38.186.205 metric 100 
+217.218.155.155 via 95.38.186.1 dev eth1 proto dhcp src 95.38.186.205 metric 100 
+
+=== Listening TCP sockets ===
+State  Recv-Q Send-Q Local Address:Port  Peer Address:PortProcess
+LISTEN 0      4096       127.0.0.1:10259      0.0.0.0:*          
+LISTEN 0      4096       127.0.0.1:10257      0.0.0.0:*          
+LISTEN 0      4096       127.0.0.1:10249      0.0.0.0:*          
+LISTEN 0      4096       127.0.0.1:10248      0.0.0.0:*          
+LISTEN 0      4096   127.0.0.53%lo:53         0.0.0.0:*          
+LISTEN 0      4096       127.0.0.1:2379       0.0.0.0:*          
+LISTEN 0      4096       127.0.0.1:2381       0.0.0.0:*          
+LISTEN 0      4096      127.0.0.54:53         0.0.0.0:*          
+LISTEN 0      4096       127.0.0.1:39333      0.0.0.0:*          
+LISTEN 0      4096    10.20.30.100:2380       0.0.0.0:*          
+LISTEN 0      4096    10.20.30.100:2379       0.0.0.0:*          
+LISTEN 0      4096         0.0.0.0:22         0.0.0.0:*          
+LISTEN 0      4096               *:8081             *:*          
+LISTEN 0      4096               *:6443             *:*          
+LISTEN 0      4096               *:10250            *:*          
+LISTEN 0      4096               *:10256            *:*          
+LISTEN 0      4096            [::]:22            [::]:*          
+
+=== Required services ===
+active
+active
+active
+
+=== Swap ===
+
+=== IPv4 forwarding ===
+1
+
+=== Bridge IPv4 filtering ===
+1
+PASS expected private and public interface addresses
+AUDIT: PASS
+
+STDERR:
+Shared connection to 95.38.186.205 closed.
+
+EXIT=0

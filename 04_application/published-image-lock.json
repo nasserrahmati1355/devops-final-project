@@ -1,0 +1,14 @@
+{
+  "repository": "ghcr.io/nasserrahmati1355/rahmati-task-api",
+  "tag": "sha-136481a697527394bd5f969fdc5a47e37407bc24",
+  "digest": "sha256:6540caf9ee9b678ff4adff0466b1dcfdbe0a2912a44206d038cb7ad76c46e6e5",
+  "config_digest": "sha256:70a3fcbf0e92dd6beac6636c55d22373935e981216ebe6511b3993451a59d9c3",
+  "platform": "linux/amd64",
+  "runtime_user": "10001:10001",
+  "application_version": "0.8.0",
+  "source": "https://github.com/nasserrahmati1355/devops-final-project",
+  "revision": "136481a697527394bd5f969fdc5a47e37407bc24",
+  "ci_run": "https://github.com/nasserrahmati1355/devops-final-project/actions/runs/50032563449",
+  "anonymous_manifest_and_config_verified": true,
+  "controller_full_pull": "verified from student-provided Docker output"
+}

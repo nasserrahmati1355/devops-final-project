@@ -1,0 +1,16 @@
+NAMESPACE          NAME                                         READY   STATUS    RESTARTS        AGE   IP             NODE                 NOMINATED NODE   READINESS GATES
+kube-flannel       kube-flannel-ds-7f6lh                        1/1     Running   148 (79m ago)   25h   10.20.30.100   rahmatik8smaster01   <none>           <none>
+kube-flannel       kube-flannel-ds-k5qhj                        1/1     Running   9 (6m57s ago)   25h   10.20.30.234   rahmatik8sworker01   <none>           <none>
+kube-system        coredns-559f6c778d-fg9ng                     1/1     Running   0               25h   10.244.0.3     rahmatik8smaster01   <none>           <none>
+kube-system        coredns-559f6c778d-sqrjm                     1/1     Running   0               25h   10.244.0.2     rahmatik8smaster01   <none>           <none>
+kube-system        etcd-rahmatik8smaster01                      1/1     Running   0               25h   10.20.30.100   rahmatik8smaster01   <none>           <none>
+kube-system        kube-apiserver-rahmatik8smaster01            1/1     Running   99 (82m ago)    25h   10.20.30.100   rahmatik8smaster01   <none>           <none>
+kube-system        kube-controller-manager-rahmatik8smaster01   1/1     Running   1 (11h ago)     25h   10.20.30.100   rahmatik8smaster01   <none>           <none>
+kube-system        kube-proxy-dgzc6                             1/1     Running   0               25h   10.20.30.234   rahmatik8sworker01   <none>           <none>
+kube-system        kube-proxy-jm9br                             1/1     Running   0               25h   10.20.30.100   rahmatik8smaster01   <none>           <none>
+kube-system        kube-scheduler-rahmatik8smaster01            1/1     Running   1 (11h ago)     25h   10.20.30.100   rahmatik8smaster01   <none>           <none>
+rahmati-app-dev    task-api-b46f84669-7c5vz                     1/1     Running   0               16m   10.244.1.12    rahmatik8sworker01   <none>           <none>
+rahmati-app-prod   grafana-6c548f5c99-wtp9k                     1/1     Running   0               16m   10.244.1.13    rahmatik8sworker01   <none>           <none>
+rahmati-app-prod   prometheus-6f48454cbc-tjl77                  1/1     Running   0               16m   10.244.1.14    rahmatik8sworker01   <none>           <none>
+rahmati-app-prod   rahmati-ingress-77987699cf-nmmbs             1/1     Running   0               16m   10.244.1.16    rahmatik8sworker01   <none>           <none>
+rahmati-app-prod   task-api-77f7ff9b6d-p6cmb                    1/1     Running   0               16m   10.244.1.15    rahmatik8sworker01   <none>           <none>

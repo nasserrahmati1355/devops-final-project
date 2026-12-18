@@ -1,0 +1,25 @@
+{
+  "images": [
+    {
+      "name": "prometheus",
+      "repository": "docker.io/prom/prometheus",
+      "tag": "v3.17.0",
+      "index_digest": "sha256:a6f2ddb4d32d78318cb4b13444db5bc15121785be19b74599ae1067a9a20761c",
+      "digest": "sha256:d186bac2228c7c13e8e5f882c19239eaea083061282dc8e9586450fcea049bc9",
+      "config_digest": "sha256:6b80d1bfeb2301fb093d7ee42e312d017322b7b784b0c563a8e3850cd1227cba",
+      "compressed_bytes": 119020719,
+      "platform": "linux/amd64"
+    },
+    {
+      "name": "grafana",
+      "repository": "docker.io/grafana/grafana",
+      "tag": "13.4.0",
+      "index_digest": "sha256:0dcf4655bb133fe9f477dadc16c89b28d3da234b4598221ea693c391ac0d68b2",
+      "digest": "sha256:39ea0b320e028714b493a24fe8b3fc6223bbced72c3af22016fa485e74c0d2f5",
+      "config_digest": "sha256:3b3c2137b369800528bd8085ff938dc16c7f7e1966c005bdc67e6cfa09a1ba2f",
+      "compressed_bytes": 517609151,
+      "platform": "linux/amd64"
+    }
+  ],
+  "worker_pull": "Both canonical images verified on Worker; Grafana completed through client-local recovery and both cached pulls were skipped on successful install"
+}

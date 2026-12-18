@@ -3,7 +3,10 @@
 Small FastAPI application for the DevOps final project. Application source and
 local tests are complete. The student built both Docker targets, passed all nine
 in-container tests and verified runtime HTTP behavior and HEALTHCHECK on AlmaLinux.
-Registry push, Kubernetes deployment and public HTTPS still need real evidence.
+Registry publication, real dev/prod Kubernetes deployment and public HTTPS have
+since passed; see [image build](image_build.md),
+[Helm evidence](../09_kubernetes/HELM_DEPLOYMENT.md) and
+[HTTPS evidence](../05_reverse_proxy/https-result-2026-12-17.md).
 
 ## Build and verify on AlmaLinux
 

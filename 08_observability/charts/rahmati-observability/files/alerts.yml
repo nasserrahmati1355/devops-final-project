@@ -1,0 +1,17 @@
+groups:
+  - name: rahmati-application
+    rules:
+      - alert: TaskApiDown
+        expr: up{job="task-api"} == 0
+        for: 30s
+        labels: {severity: critical}
+        annotations:
+          summary: 'Task API is unreachable in {{ $labels.environment }}'
+          description: 'The configured metrics target has failed for at least 30 seconds. See 08_observability/runbook.md.'
+      - alert: TaskBacklogHigh
+        expr: rahmati_tasks{job="task-api",state="pending"} > 10
+        for: 30s
+        labels: {severity: warning}
+        annotations:
+          summary: 'Task backlog is high in {{ $labels.environment }}'
+          description: 'More than 10 pending tasks for at least 30 seconds. See 08_observability/runbook.md.'

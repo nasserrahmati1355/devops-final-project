@@ -1,0 +1,14 @@
+{{- if or (ne .Release.Namespace "rahmati-app-prod") (ne .Release.Name "rahmati-observability") }}
+{{- fail "Use release rahmati-observability in namespace rahmati-app-prod" }}
+{{- end }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: rahmati-monitoring-config
+  labels:
+    {{- include "monitor.labels" . | nindent 4 }}
+data:
+{{- range $name := list "prometheus.yml" "alerts.yml" "datasources.yml" "dashboards.yml" "dashboard.json" }}
+  {{ $name }}: |
+{{ $.Files.Get (printf "files/%s" $name) | indent 4 }}
+{{- end }}

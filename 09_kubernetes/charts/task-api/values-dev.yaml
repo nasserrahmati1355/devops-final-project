@@ -1,0 +1,4 @@
+app:
+  environment: dev
+  message: Rahmati task API - development
+  maxTasks: 100

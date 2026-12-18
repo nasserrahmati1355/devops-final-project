@@ -1,0 +1,18 @@
+{
+  "evidence_source": "student-provided run-https.sh install output",
+  "timestamp_utc": "2026-12-17T17:42:57.420129+00:00",
+  "public_url": "https://95.38.177.1",
+  "environment": "prod",
+  "certificate_sha256": "e99edd8e8232bb6fc580eda391534d4a504c694877bb009c7376db546877590d",
+  "certificate_and_ip_validation": "passed",
+  "http_to_https_redirect": "passed",
+  "health": "passed",
+  "readiness": "passed",
+  "info": "passed",
+  "tasks": "passed",
+  "metrics": "passed",
+  "recaps": {
+    "rahmatik8smaster01": {"ok": 10, "changed": 6, "unreachable": 0, "failed": 0, "skipped": 0},
+    "rahmatik8sworker01": {"ok": 8, "changed": 0, "unreachable": 0, "failed": 0, "skipped": 0}
+  }
+}

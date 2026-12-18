@@ -1,0 +1,10 @@
+{
+  "$schema": "https://json-schema.org/draft-07/schema#",
+  "type": "object", "additionalProperties": false,
+  "required": ["prometheusImage", "grafanaImage", "workerHostname"],
+  "properties": {
+    "prometheusImage": {"type": "string", "const": "docker.io/prom/prometheus@sha256:d186bac2228c7c13e8e5f882c19239eaea083061282dc8e9586450fcea049bc9"},
+    "grafanaImage": {"type": "string", "const": "docker.io/grafana/grafana@sha256:39ea0b320e028714b493a24fe8b3fc6223bbced72c3af22016fa485e74c0d2f5"},
+    "workerHostname": {"type": "string", "const": "rahmatik8sworker01"}
+  }
+}

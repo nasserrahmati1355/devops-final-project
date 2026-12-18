@@ -2,17 +2,18 @@
 
 Configuration: ../06_ansible/vars/cloud.yml. Provisioning: ../06_ansible/PROVISIONING.md.
 
-Proposed node network: 10.20.30.0/24, name rahmati-devops-private. DHCP enabled,
-no private default gateway; retain public interface for internet access.
+Provisioned node network: 10.20.30.0/24, name rahmati-devops-private. Provider DHCP
+is enabled; the inspected Master Netplan private address is static. No private
+default gateway; public eth1 supplies internet routing.
 Reserved for kubeadm: pod CIDR 10.244.0.0/16, service CIDR 10.96.0.0/12.
 
 Admin IPv4 /32s authorized by the student:
-51.81.168.118, 77.237.76.83, 91.92.130.250, 93.118.140.167.
+51.81.168.118, 77.237.76.83, 91.92.130.250, 93.118.140.167, 147.135.40.97.
 
 - TCP 22: both nodes, admin addresses only.
 - TCP 6443: master, admin addresses only.
 - TCP 80/443: worker, internet IPv4.
-- All protocols: ingress from trusted private node subnet, both nodes.
+- Explicit private TCP/UDP port-range ingress from trusted node subnet, both nodes.
 - All IPv4 egress: both nodes for packages/images.
 - Public IPv6: disabled. No public etcd, kubelet or NodePort rule.
 
@@ -21,10 +22,11 @@ Do not modify Default/CDN firewalls. SSH key: devops-final-project, passphrase p
 private key stays on the student's AlmaLinux controller and is loaded into ssh-agent.
 API key is a server/account credential supplied locally, never saved in project configuration.
 
-Status: policy implemented and simulated in tests; no live cloud creation or enforcement
-check performed. After apply verify IPs, default routes, private communication, SSH host
-fingerprints from the provider console, and authorized/unauthorized access before kubeadm.
-Cloud VM creation is not proof Kubernetes or application health is working.
+Current status: cloud resources/admin policy were applied and API-verified. Real
+private TCP/UDP and later overlay/DNS/Service tests passed. Worker is managed
+through Master's private route; public Worker SSH remains unresolved. Historical
+checkpoints below retain their original status. See private-ip-recovery-2026-12-18.md
+for the later runtime address incident.
 
 Current VM SSH alias (0.3.9): devopsfinalproject, using the same existing key material and expected fingerprint. Local private/public paths remain ~/.ssh/devops-final-project and ~/.ssh/devops-final-project.pub. Keep the original cloud alias as well.
 

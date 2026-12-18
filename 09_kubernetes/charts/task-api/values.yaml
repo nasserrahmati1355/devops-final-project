@@ -1,0 +1,25 @@
+replicaCount: 1
+image:
+  repository: ghcr.io/nasserrahmati1355/rahmati-task-api
+  digest: sha256:6540caf9ee9b678ff4adff0466b1dcfdbe0a2912a44206d038cb7ad76c46e6e5
+  pullPolicy: IfNotPresent
+app:
+  environment: dev
+  message: Rahmati task API - development
+  maxTasks: 100
+auth:
+  existingSecret: task-api-credentials
+  key: APP_API_TOKEN
+workerHostname: rahmatik8sworker01
+resources:
+  requests:
+    cpu: 25m
+    memory: 64Mi
+  limits:
+    cpu: 250m
+    memory: 128Mi
+ingress:
+  enabled: false
+  className: traefik
+  host: ""
+  tlsSecret: rahmati-task-api-tls

@@ -1,0 +1,25 @@
+{
+  "evidence_source": "transcribed from student-provided failed command stdout",
+  "command": "bash run-monitoring.sh test-alerts",
+  "command_exit_code": 1,
+  "error": "Alert test stopped: timed out",
+  "events": [
+    {"alert": "TaskBacklogHigh", "state": "firing", "environment": "dev", "timestamp_utc": "2026-12-17T20:13:50.138035+00:00"},
+    {"alert": "TaskBacklogHigh", "state": "resolved", "environment": "dev", "timestamp_utc": "2026-12-17T20:14:12.803116+00:00"},
+    {"alert": "TaskApiDown", "state": "firing", "environment": "dev", "timestamp_utc": "2026-12-17T20:15:00.200963+00:00"},
+    {"alert": "TaskApiDown", "state": "resolved", "environment": "dev", "timestamp_utc": "2026-12-17T20:15:23.934515+00:00"}
+  ],
+  "failure_phase": "final monitor.verify after all four events",
+  "specific_failing_endpoint": "not identified by 0.12.0 error output",
+  "followup_health_check": {
+    "result": "passed in separate check invocation",
+    "timestamp_utc": "2026-12-17T20:25:23.044240+00:00",
+    "evidence": "check-result-2026-12-17.md",
+    "api_read_retries": 0,
+    "worker_available_mib": 981
+  },
+  "recaps": {
+    "rahmatik8smaster01": {"ok": 5, "changed": 0, "unreachable": 0, "failed": 1, "skipped": 0},
+    "rahmatik8sworker01": {"ok": 9, "changed": 0, "unreachable": 0, "failed": 0, "skipped": 1}
+  }
+}

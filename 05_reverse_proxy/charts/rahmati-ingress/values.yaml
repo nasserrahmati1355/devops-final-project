@@ -1,0 +1,4 @@
+image: docker.io/library/traefik@sha256:dc8d40892232d26d94ef3548e9d72df94ef693bbd06503e02dd0bdc422672074
+workerHostname: rahmatik8sworker01
+publicIPv4: 95.38.177.1
+tlsSecretName: rahmati-task-api-tls

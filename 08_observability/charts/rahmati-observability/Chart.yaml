@@ -1,0 +1,7 @@
+apiVersion: v2
+name: rahmati-observability
+description: Small application monitoring stack for the Rahmati DevOps lab
+type: application
+version: 0.12.0
+appVersion: "prometheus-3.17.0-grafana-13.4.0"
+kubeVersion: ">=1.34.0-0 <1.38.0-0"

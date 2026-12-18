@@ -1,0 +1,178 @@
+---
+- name: Stage only the two monitoring images on the owned Worker
+  hosts: workers
+  gather_facts: true
+  any_errors_fatal: true
+  vars:
+    monitor_mode: check
+    monitor_lock: '{{ lookup("ansible.builtin.file", playbook_dir ~ "/../08_observability/image-lock.json") | from_json }}'
+  tasks:
+    - name: Require the intended Worker and explicit execution mode
+      ansible.builtin.assert:
+        that:
+          - not ansible_check_mode
+          - monitor_mode in ['install', 'check', 'test-alerts']
+          - ansible_facts.hostname == 'rahmatik8sworker01'
+          - node_ip in ansible_facts.all_ipv4_addresses
+    - name: Read currently available memory
+      ansible.builtin.command:
+        argv: [python3, -c, 'from pathlib import Path; print(int(next(x.split()[1] for x in Path("/proc/meminfo").read_text().splitlines() if x.startswith("MemAvailable:"))) // 1024)']
+      register: monitor_memory
+      changed_when: false
+    - name: Remember the available Worker memory for initial install
+      ansible.builtin.set_fact:
+        monitor_available_mib: '{{ monitor_memory.stdout | int }}'
+    - name: Read cached image references
+      ansible.builtin.command:
+        argv: [ctr, --namespace, k8s.io, images, list, --quiet]
+      register: monitor_cache
+      changed_when: false
+    - name: Pull only missing checksum-pinned images for initial installation
+      ansible.builtin.command:
+        argv: [timeout, '900', ctr, --namespace, k8s.io, images, pull, --local, --max-concurrent-downloads, '1', --platform, linux/amd64, '{{ item.repository }}@{{ item.digest }}']
+      loop: '{{ monitor_lock.images }}'
+      loop_control: {label: '{{ item.name }}'}
+      when:
+        - monitor_mode == 'install'
+        - (item.repository ~ '@' ~ item.digest) not in monitor_cache.stdout_lines
+    - name: Create a non-secret Prometheus validation directory
+      ansible.builtin.file:
+        path: /opt/rahmati-devops/monitoring-validation
+        state: directory
+        mode: '0755'
+    - name: Copy only non-secret Prometheus configuration for image-native validation
+      ansible.builtin.copy:
+        src: '{{ playbook_dir }}/../08_observability/charts/rahmati-observability/files/{{ item }}'
+        dest: '/opt/rahmati-devops/monitoring-validation/{{ item }}'
+        mode: '0644'
+      loop: [prometheus.yml, alerts.yml]
+    - name: Check config and both rules with the pinned image's own promtool
+      ansible.builtin.command:
+        argv: [ctr, --namespace, k8s.io, run, --rm, --net-host, --mount, 'type=bind,src=/opt/rahmati-devops/monitoring-validation,dst=/etc/prometheus,options=rbind:ro', '{{ monitor_lock.images[0].repository }}@{{ monitor_lock.images[0].digest }}', 'rahmati-promtool-{{ ansible_facts.date_time.epoch }}', /bin/promtool, check, config, /etc/prometheus/prometheus.yml]
+      changed_when: false
+    - name: Mark successful Worker staging
+      ansible.builtin.set_fact:
+        monitor_worker_ready: true
+
+- name: Manage the monitoring release and protected Grafana access
+  hosts: control_plane
+  gather_facts: true
+  any_errors_fatal: true
+  environment: {KUBECONFIG: /etc/kubernetes/admin.conf, HELM_DRIVER: secret}
+  vars:
+    monitor_mode: check
+    monitor_root: /opt/rahmati-devops/monitoring/0.12.0
+    monitor_private_dir: '{{ lookup("ansible.builtin.env", "HOME") }}/.config/rahmati-devops-final/monitoring'
+  tasks:
+    - name: Require the known Master and successful current Worker preflight
+      ansible.builtin.assert:
+        that:
+          - ansible_facts.hostname == 'rahmatik8smaster01'
+          - hostvars['rahmatik8sworker01'].monitor_worker_ready | default(false)
+    - name: Create a private remote directory
+      ansible.builtin.file:
+        path: '{{ monitor_root }}'
+        state: directory
+        mode: '0700'
+    - name: Copy monitoring sources and the reviewed ingress RBAC chart
+      ansible.builtin.copy:
+        src: '{{ item.src }}'
+        dest: '{{ item.dest }}'
+        mode: '0600'
+        directory_mode: '0700'
+      loop:
+        - {src: '{{ playbook_dir }}/../08_observability/charts/rahmati-observability/', dest: '{{ monitor_root }}/chart/'}
+        - {src: '{{ playbook_dir }}/../05_reverse_proxy/charts/rahmati-ingress/', dest: '{{ monitor_root }}/ingress-chart/'}
+        - {src: '{{ playbook_dir }}/../08_observability/monitor_cluster.py', dest: '{{ monitor_root }}/monitor_cluster.py'}
+        - {src: '{{ playbook_dir }}/../08_observability/test_alerts.py', dest: '{{ monitor_root }}/test_alerts.py'}
+        - {src: '{{ playbook_dir }}/../08_observability/image-lock.json', dest: '{{ monitor_root }}/image-lock.json'}
+    - name: Install or inspect only owned monitoring resources
+      ansible.builtin.command:
+        argv: [python3, '{{ monitor_root }}/monitor_cluster.py', '{{ "install" if monitor_mode == "install" else "check" }}', '{{ hostvars["rahmatik8sworker01"].monitor_available_mib | string }}']
+      register: monitor_result
+      changed_when: (monitor_result.stdout | trim | length > 0) and ((monitor_result.stdout | from_json).actions | length > 0)
+    - name: Create local non-secret evidence storage
+      ansible.builtin.file:
+        path: '{{ playbook_dir }}/artifacts/monitoring'
+        state: directory
+        mode: '0700'
+      delegate_to: localhost
+      become: false
+      vars: {ansible_python_interpreter: '{{ ansible_playbook_python }}'}
+    - name: Intentionally fire and resolve both alerts on the empty dev application
+      ansible.builtin.command:
+        argv: [python3, '{{ monitor_root }}/test_alerts.py']
+      register: monitor_alert_test
+      failed_when: false
+      when: monitor_mode == 'test-alerts'
+    - name: Preserve alert output before propagating any test failure
+      ansible.builtin.copy:
+        dest: '{{ playbook_dir }}/artifacts/monitoring/alert-attempt-{{ ansible_facts.date_time.epoch }}.json'
+        content: '{{ {"return_code": monitor_alert_test.rc, "stdout": monitor_alert_test.stdout, "stderr": monitor_alert_test.stderr} | to_nice_json }}'
+        mode: '0600'
+      delegate_to: localhost
+      become: false
+      when: monitor_mode == 'test-alerts'
+      vars: {ansible_python_interpreter: '{{ ansible_playbook_python }}'}
+    - name: Require the alert exercise and its final verification to succeed
+      ansible.builtin.assert:
+        that: monitor_alert_test.rc == 0
+        fail_msg: 'Alert exercise failed: {{ monitor_alert_test.stderr }}. Its output was preserved in artifacts/monitoring/alert-attempt-{{ ansible_facts.date_time.epoch }}.json.'
+      when: monitor_mode == 'test-alerts'
+    - name: Re-fetch only the existing public TLS certificate
+      ansible.builtin.fetch:
+        src: /etc/rahmati-devops/tls/server.crt
+        dest: '{{ playbook_dir }}/artifacts/monitoring/worker-95.38.177.1.crt'
+        flat: true
+    - name: Verify existing application HTTPS and protected public Grafana routes
+      ansible.builtin.command:
+        argv: ['{{ ansible_playbook_python }}', '{{ playbook_dir }}/../08_observability/verify_public.py', --certificate, '{{ playbook_dir }}/artifacts/monitoring/worker-95.38.177.1.crt']
+      delegate_to: localhost
+      become: false
+      register: monitor_public
+      changed_when: false
+      retries: 6
+      delay: 5
+      until: monitor_public.rc == 0
+      vars: {ansible_python_interpreter: '{{ ansible_playbook_python }}'}
+    - name: Read the Grafana credential only for private local storage
+      ansible.builtin.command:
+        argv: [kubectl, get, secret, grafana-admin, -n, rahmati-app-prod, -o, json]
+      register: monitor_credential
+      changed_when: false
+      no_log: true
+    - name: Create private local credential storage outside the repository
+      ansible.builtin.file:
+        path: '{{ monitor_private_dir }}'
+        state: directory
+        mode: '0700'
+      delegate_to: localhost
+      become: false
+      vars: {ansible_python_interpreter: '{{ ansible_playbook_python }}'}
+    - name: Save only the password to a private controller file without logging it
+      ansible.builtin.copy:
+        dest: '{{ monitor_private_dir }}/grafana-password'
+        content: '{{ (monitor_credential.stdout | from_json).data["admin-password"] | b64decode }}'
+        mode: '0600'
+      delegate_to: localhost
+      become: false
+      no_log: true
+      vars: {ansible_python_interpreter: '{{ ansible_playbook_python }}'}
+    - name: Save non-secret monitoring and optional alert-test evidence
+      ansible.builtin.copy:
+        dest: '{{ playbook_dir }}/artifacts/monitoring/{{ monitor_mode }}-{{ ansible_facts.date_time.epoch }}.json'
+        content: '{{ {"monitoring": (monitor_result.stdout | from_json), "public": (monitor_public.stdout | from_json), "alert_test": ((monitor_alert_test.stdout | from_json) if monitor_mode == "test-alerts" else none)} | to_nice_json }}'
+        mode: '0600'
+      delegate_to: localhost
+      become: false
+      vars: {ansible_python_interpreter: '{{ ansible_playbook_python }}'}
+    - name: Report monitoring checks and credential file location without secrets
+      ansible.builtin.debug:
+        msg:
+          checks: '{{ (monitor_result.stdout | from_json).checks }}'
+          public: '{{ monitor_public.stdout | from_json }}'
+          alert_test: '{{ (monitor_alert_test.stdout | from_json) if monitor_mode == "test-alerts" else "Not executed by this invocation; earlier alert evidence remains separate" }}'
+          username: admin
+          worker_available_mib: '{{ hostvars["rahmatik8sworker01"].monitor_available_mib }}'
+          api_read_retries: '{{ (monitor_result.stdout | from_json).api_read_retries }}'
+          password_file: '{{ monitor_private_dir }}/grafana-password'

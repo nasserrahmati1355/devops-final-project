@@ -572,3 +572,13 @@ retain the source node timestamp even when the copy task delegates to localhost.
 no injected facts and no delegate timestamp facts. Real live results are recorded
 in 09_kubernetes/network-smoke-result-2026-12-17.md. No repeated remote run was
 performed or required for this timestamp compatibility change.
+
+## 0.13.0 health automation (2026-12-18)
+
+Ten new health tests passed with native Bash, a real loopback HTTPS server and
+isolated SSH fixture: success, HTTP404, HTTP200 bad JSON, SSH failure, malformed
+internal JSON, IP SAN mismatch, missing-public-certificate retrieval, unsafe path
+refusal, invalid URL refusal and foreign Deployment refusal. The real Arvan run
+of health_check.sh remains pending; these results do not claim live SSH checks.
+The student's prior independent monitoring check did pass with zero retries and
+981 MiB available Worker RAM; see 08_observability/check-result-2026-12-17.md.

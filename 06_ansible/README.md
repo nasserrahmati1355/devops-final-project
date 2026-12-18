@@ -70,3 +70,37 @@ Follow [CLUSTER_BOOTSTRAP.md](CLUSTER_BOOTSTRAP.md) to collect the two additiona
 Flannel images, then bootstrap the private-address cluster. No cloud token is
 needed. This stage runs init/join; earlier fresh-node prep plays do not.
 
+# Internal Helm application stage 0.10.0
+
+The existing cluster and network smoke checks have passed, and the published app
+image is available by digest. Run `bash run-app.sh install dev` for the first
+internal deployment. The wrapper prepares pinned Helm, checks syntax and unlocks
+only the existing local SSH key. It uses the Master's existing kubeconfig and
+does not use a cloud token. See [HELM_DEPLOYMENT.md](../09_kubernetes/HELM_DEPLOYMENT.md)
+for check, deliberate upgrade and rollback. These operations do not rerun fresh
+node preparation, core-image preload or kubeadm bootstrap.
+
+# Public HTTPS stage 0.11.0
+
+After verified internal prod installation and the Worker image/port probe, run
+`bash run-https.sh install`. It reuses the existing binary/cluster, installs the
+small ingress release, enables production ingress with preserved values and
+validates the public certificate and HTTP endpoints from AlmaLinux. See
+[HTTPS_SETUP.md](../05_reverse_proxy/HTTPS_SETUP.md). `bash run-https.sh check`
+rechecks the deployed configuration and public endpoint. No Arvan key is needed.
+
+# Monitoring stage 0.12.0
+
+Run `bash run-monitoring.sh install` after public HTTPS is verified. It downloads
+only missing locked monitoring images to Worker, checks config with image-native
+promtool, applies owned resources and verifies protected Grafana HTTPS access.
+`check` is read-only for Helm; `test-alerts` intentionally tests and restores an
+empty dev application. See [monitoring README](../08_observability/README.md).
+Grafana credentials are stored without logging outside the Git project.
+
+Tooling 0.12.1 adds bounded GET retries and endpoint diagnostics; future image
+pulls use client-local mode. Alert attempts are saved before failure assertion,
+and reports include Worker available memory and API retry count. After the
+observed alert transitions and final-check timeout, apply the small reliability
+overlay and run `bash run-monitoring.sh check` before any further fault injection.
+
